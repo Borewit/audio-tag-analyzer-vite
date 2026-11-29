@@ -1,5 +1,16 @@
 import type { ICommonTagsResult } from "music-metadata";
 
+const commonFields: Record<string, string> = {
+  mbRecordingId: "recordingid",
+  mbReleaseTrackId: "trackid",
+  mbReleaseId: "albumid",
+  mbArtistId: "artistid",
+  mbAlbumArtistId: "albumartistid",
+  mbReleaseGroupId: "releasegroupid",
+  mbWorkId: "workid",
+  mbDiscId: "discid",
+};
+
 const entities: Record<string, string> = {
   recordingid: "recording",
   trackid: "track",
@@ -11,8 +22,7 @@ const entities: Record<string, string> = {
   discid: "cdtoc",
 };
 
-// Common tag names follow Picard's internal names. Native TRACKID tags
-// contain a recording ID; RELEASETRACKID contains the release track ID.
+// Native TRACKID contains a recording ID; RELEASETRACKID contains the release track ID.
 export function musicBrainzUrl(
   name: string,
   value: unknown,
@@ -24,9 +34,9 @@ export function musicBrainzUrl(
         .replace(/^(TXXX:|----:com\.apple\.iTunes:)/i, "")
         .replace(/[ _/]/g, "")
         .toLowerCase()
-    : name.replace(/^musicbrainz_/, "musicbrainz");
-  if (!key.startsWith("musicbrainz")) return;
-  let field = key.slice("musicbrainz".length);
+    : "";
+  if (native && !key.startsWith("musicbrainz")) return;
+  let field = native ? key.slice("musicbrainz".length) : commonFields[name];
   if (native && field === "trackid") field = "recordingid";
   else if (native && field === "releasetrackid") field = "trackid";
   const entity = entities[field];
@@ -48,32 +58,23 @@ export function commonMusicBrainzUrl(
 ): string | undefined {
   if (name === "title") {
     return (
-      musicBrainzUrl(
-        "musicbrainz_recordingid",
-        common.musicbrainz_recordingid,
-      ) ?? musicBrainzUrl("musicbrainz_trackid", common.musicbrainz_trackid)
+      musicBrainzUrl("mbRecordingId", common.mbRecordingId) ?? musicBrainzUrl("mbReleaseTrackId", common.mbReleaseTrackId)
     );
   }
   if (name === "album") {
     return (
-      musicBrainzUrl("musicbrainz_albumid", common.musicbrainz_albumid) ??
-      musicBrainzUrl(
-        "musicbrainz_releasegroupid",
-        common.musicbrainz_releasegroupid,
-      )
+      musicBrainzUrl("mbReleaseId", common.mbReleaseId) ??
+      musicBrainzUrl("mbReleaseGroupId", common.mbReleaseGroupId)
     );
   }
   if (name === "work")
-    return musicBrainzUrl("musicbrainz_workid", common.musicbrainz_workid);
-  const albumArtist = name === "albumartist" || name === "albumartists";
+    return musicBrainzUrl("mbWorkId", common.mbWorkId);
+  const albumArtist = name === "albumArtist" || name === "albumArtists";
   if (!albumArtist && name !== "artist" && name !== "artists") return;
-  const ids = albumArtist
-    ? common.musicbrainz_albumartistid
-    : common.musicbrainz_artistid;
-  const names =
-    common[name as "artist" | "artists" | "albumartist" | "albumartists"];
+  const ids = albumArtist ? common.mbAlbumArtistId : common.mbArtistId;
+  const names = common[name];
   // Only pair names and IDs when they align. A combined artist credit can
   // represent several artists and must not link to just the first one.
   if (!ids || ids.length !== (Array.isArray(names) ? names.length : 1)) return;
-  return musicBrainzUrl("musicbrainz_artistid", ids[index]);
+  return musicBrainzUrl("mbArtistId", ids[index]);
 }

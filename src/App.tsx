@@ -173,12 +173,12 @@ function Value({
               value.owner_identifier === "https://musicbrainz.org") &&
             v instanceof Uint8Array &&
             musicBrainzUrl(
-              "musicbrainz_recordingid",
+              "mbRecordingId",
               new TextDecoder().decode(v),
             ) ? (
               <Value
                 value={new TextDecoder().decode(v)}
-                name="musicbrainz_recordingid"
+                name="mbRecordingId"
               />
             ) : (
               <Value value={v} name={key} />
@@ -426,12 +426,14 @@ function Detail({ entry }: { entry: Entry }) {
                   "title",
                   "artist",
                   "album",
-                  "albumartist",
+                  "albumArtist",
                   "year",
                   "date",
                   "genre",
-                  "track",
-                  "disk",
+                  "trackNumber",
+                  "trackTotal",
+                  "discNumber",
+                  "discTotal",
                   "composer",
                 ].includes(key),
               )}
