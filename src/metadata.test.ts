@@ -2,18 +2,19 @@ import { describe, expect, it } from "vitest";
 import { TrackType } from "music-metadata";
 import {
   bytes,
+  chapterTime,
   display,
   duration,
   json,
   label,
   trackEntries,
   trackType,
+  webUrl,
 } from "./metadata";
 describe("human-readable metadata", () => {
   it("preserves zero and false values", () => {
     expect(display(false)).toBe("No");
     expect(display(0)).toBe("0");
-    expect(display({ no: 0, of: 10 })).toBe("0 / 10");
   });
   it("formats units without losing original duration precision", () => {
     expect(display(44100, "sampleRate")).toBe("44.1 kHz");
@@ -28,7 +29,6 @@ describe("human-readable metadata", () => {
     expect(
       display([{ text: "hello", language: "eng" }, { text: "world" }]),
     ).toContain("Text: world");
-    expect(display({ no: null, of: 12 })).toBe("— / 12");
   });
   it("exports complete binary data and supports big integers", () => {
     const exported = JSON.parse(
@@ -46,6 +46,33 @@ describe("human-readable metadata", () => {
       "2:01 (121.234 seconds)",
     );
     expect(display(1536000, "overallBitrate")).toBe("1536 kbps");
+  });
+  it("converts chapter timestamps with their time scale", () => {
+    const chapter = { title: "Two", start: 17507, end: 1111632 };
+    expect(chapterTime({ ...chapter, timeScale: 1000 })).toBe("0:17 – 18:31");
+    expect(chapterTime({ title: "One", start: 61 })).toBe("1:01");
+    expect(display([{ ...chapter, timeScale: 1000 }], "chapters")).toBe(
+      "0:17 – 18:31 Two",
+    );
+  });
+  it("formats custom tags and links only web addresses", () => {
+    expect(display([{ name: "Source", value: "WEB" }], "customTags")).toBe(
+      "Source: WEB",
+    );
+    expect(webUrl("https://example.org/")).toBe("https://example.org/");
+    for (const value of [
+      "javascript:alert(1)",
+      "www.example.org",
+      "https://",
+      1,
+    ])
+      expect(webUrl(value)).toBeUndefined();
+  });
+  it("lists the tags of a track separately", () => {
+    expect(trackEntries({ id: 1, tags: [{ id: "a", value: "b" }] })).toEqual([
+      ["id", 1],
+    ]);
+    expect(display(90, "rotation")).toBe("90° clockwise");
   });
   it("formats nested track properties with their units", () => {
     const entries = trackEntries({

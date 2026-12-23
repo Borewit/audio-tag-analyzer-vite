@@ -4,24 +4,22 @@ import { commonMusicBrainzUrl, musicBrainzUrl } from "./musicbrainz";
 
 const first = "3fe817fc-966e-4ece-b00a-76be43e7e73c";
 const second = "984f8239-8fe1-4683-9c54-10ffb14439e9";
-const common = (tags: Partial<ICommonTagsResult>): ICommonTagsResult => ({
-  track: { no: null, of: null },
-  disk: { no: null, of: null },
-  movementIndex: { no: null, of: null },
-  ...tags,
-});
+const common = (tags: ICommonTagsResult): ICommonTagsResult => tags;
 
 describe("MusicBrainz links", () => {
   it.each([
-    ["recordingid", "recording"],
-    ["trackid", "track"],
-    ["albumid", "release"],
-    ["artistid", "artist"],
-    ["albumartistid", "artist"],
-    ["releasegroupid", "release-group"],
-    ["workid", "work"],
+    ["mbRecordingId", "recording"],
+    ["mbReleaseTrackId", "track"],
+    ["mbReleaseId", "release"],
+    ["mbOriginalReleaseId", "release"],
+    ["mbArtistId", "artist"],
+    ["mbAlbumArtistId", "artist"],
+    ["mbOriginalArtistId", "artist"],
+    ["mbComposerId", "artist"],
+    ["mbReleaseGroupId", "release-group"],
+    ["mbWorkId", "work"],
   ])("links %s to the correct entity", (field, entity) => {
-    expect(musicBrainzUrl(`musicbrainz_${field}`, first)).toBe(
+    expect(musicBrainzUrl(field, first)).toBe(
       `https://musicbrainz.org/${entity}/${first}`,
     );
   });
@@ -42,7 +40,7 @@ describe("MusicBrainz links", () => {
 
   it("supports disc IDs and leaves unsupported or malformed IDs unlinked", () => {
     const discId = "_zmon3FigxHkSgwZkJO7eYLDV64-";
-    expect(musicBrainzUrl("musicbrainz_discid", discId)).toBe(
+    expect(musicBrainzUrl("mbDiscId", discId)).toBe(
       `https://musicbrainz.org/cdtoc/${discId}`,
     );
     for (const value of [
@@ -53,9 +51,9 @@ describe("MusicBrainz links", () => {
       null,
       42,
     ]) {
-      expect(musicBrainzUrl("musicbrainz_artistid", value)).toBeUndefined();
+      expect(musicBrainzUrl("mbArtistId", value)).toBeUndefined();
     }
-    expect(musicBrainzUrl("musicbrainz_trmid", first)).toBeUndefined();
+    expect(musicBrainzUrl("mbTrmId", first)).toBeUndefined();
     expect(musicBrainzUrl("other_artistid", first)).toBeUndefined();
   });
 
@@ -63,7 +61,7 @@ describe("MusicBrainz links", () => {
     const tags = common({
       artists: ["Beth Hart", "Joe Bonamassa"],
       artist: "Beth Hart & Joe Bonamassa",
-      musicbrainz_artistid: [first, second],
+      mbArtistId: [first, second],
     });
     expect(commonMusicBrainzUrl("artists", tags, 0)).toBe(
       `https://musicbrainz.org/artist/${first}`,
@@ -75,7 +73,7 @@ describe("MusicBrainz links", () => {
     expect(
       commonMusicBrainzUrl("artists", {
         ...tags,
-        musicbrainz_artistid: [first],
+        mbArtistId: [first],
       }),
     ).toBeUndefined();
   });
@@ -83,22 +81,22 @@ describe("MusicBrainz links", () => {
   it("uses album artist IDs independently of track artist IDs", () => {
     const tags = common({
       artist: "Beth Hart",
-      albumartist: "Joe Bonamassa",
-      musicbrainz_artistid: [first],
-      musicbrainz_albumartistid: [second],
+      albumArtist: "Joe Bonamassa",
+      mbArtistId: [first],
+      mbAlbumArtistId: [second],
     });
     expect(commonMusicBrainzUrl("artist", tags)).toBe(
       `https://musicbrainz.org/artist/${first}`,
     );
-    expect(commonMusicBrainzUrl("albumartist", tags)).toBe(
+    expect(commonMusicBrainzUrl("albumArtist", tags)).toBe(
       `https://musicbrainz.org/artist/${second}`,
     );
   });
 
   it("prefers recording and release IDs, with track and release-group fallbacks", () => {
     const fallback = common({
-      musicbrainz_trackid: first,
-      musicbrainz_releasegroupid: second,
+      mbReleaseTrackId: first,
+      mbReleaseGroupId: second,
     });
     expect(commonMusicBrainzUrl("title", fallback)).toBe(
       `https://musicbrainz.org/track/${first}`,
@@ -108,8 +106,8 @@ describe("MusicBrainz links", () => {
     );
     const primary = {
       ...fallback,
-      musicbrainz_recordingid: second,
-      musicbrainz_albumid: first,
+      mbRecordingId: second,
+      mbReleaseId: first,
     };
     expect(commonMusicBrainzUrl("title", primary)).toBe(
       `https://musicbrainz.org/recording/${second}`,

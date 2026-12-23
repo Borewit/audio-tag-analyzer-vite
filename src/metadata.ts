@@ -1,22 +1,52 @@
-import { TrackType, type ITrackInfo } from "music-metadata";
+import {
+  TrackType,
+  type IAudioMetadata,
+  type IChapter,
+  type ICommonTagsResult,
+  type ITrackInfo,
+} from "music-metadata";
+
+/** Metadata received from the worker: structured cloning drops the accessor methods of `common`. */
+export type ParsedMetadata = Omit<IAudioMetadata, "common"> & {
+  common: ICommonTagsResult;
+};
 
 export const labels: Record<string, string> = {
-  albumartist: "Album artist",
-  artistsort: "Artist sort name",
-  albumartistsort: "Album artist sort name",
-  albumsort: "Album sort title",
-  titlesort: "Title sort name",
-  track: "Track number",
-  disk: "Disc number",
+  albumArtistSort: "Album artist sort name",
+  artistSort: "Artist sort name",
+  albumSort: "Album sort title",
+  titleSort: "Title sort name",
+  composerSort: "Composer sort name",
   bpm: "Tempo (BPM)",
-  isrc: "ISRC",
+  isrcs: "ISRC",
   asin: "ASIN",
-  catalognumber: "Catalog number",
-  originaldate: "Original release date",
-  originalyear: "Original release year",
+  originalDate: "Original release date",
+  originalYear: "Original release year",
   date: "Release date",
-  encodedby: "Encoded by",
-  encodersettings: "Encoder settings",
+  releaseDate: "Specific release date",
+  customTags: "Custom tags",
+  urls: "Web links",
+  djMixers: "DJ mixers",
+  "performer:instrument": "Performers",
+  hdVideo: "HD video",
+  stik: "Media kind (stik)",
+  tvShow: "TV show",
+  tvShowSort: "TV show sort name",
+  tvSeason: "TV season",
+  tvEpisode: "TV episode",
+  tvEpisodeId: "TV episode ID",
+  tvNetwork: "TV network",
+  podcastId: "Podcast ID",
+  podcastUrl: "Podcast URL",
+  acoustId: "AcoustID",
+  acoustIdFingerprint: "AcoustID fingerprint",
+  musicIpPuid: "MusicIP PUID",
+  musicIpFingerprint: "MusicIP fingerprint",
+  itunesCddb1: "iTunes CDDB",
+  discogsArtistId: "Discogs artist ID",
+  discogsReleaseId: "Discogs release ID",
+  discogsLabelId: "Discogs label ID",
+  discogsMasterReleaseId: "Discogs master release ID",
   codecProfile: "Codec profile",
   numberOfChannels: "Channels",
   bitsPerSample: "Bit depth",
@@ -38,16 +68,30 @@ export const labels: Record<string, string> = {
   flagEnabled: "Enabled",
   flagDefault: "Default track",
   flagForced: "Forced track",
-  replaygain_track_gain: "ReplayGain track gain",
-  replaygain_album_gain: "ReplayGain album gain",
-  musicbrainz_recordingid: "MusicBrainz recording ID",
-  musicbrainz_trackid: "MusicBrainz track ID",
-  musicbrainz_albumid: "MusicBrainz release ID",
-  musicbrainz_artistid: "MusicBrainz artist ID",
-  musicbrainz_albumartistid: "MusicBrainz album artist ID",
-  musicbrainz_releasegroupid: "MusicBrainz release group ID",
-  musicbrainz_workid: "MusicBrainz work ID",
-  musicbrainz_discid: "MusicBrainz disc ID",
+  replayGainTrackGain: "ReplayGain track gain",
+  replayGainTrackPeak: "ReplayGain track peak",
+  replayGainTrackGainRatio: "ReplayGain track gain ratio",
+  replayGainTrackPeakRatio: "ReplayGain track peak ratio",
+  replayGainTrackMinMax: "ReplayGain track min/max",
+  replayGainTrackRange: "ReplayGain track range",
+  replayGainAlbumGain: "ReplayGain album gain",
+  replayGainAlbumPeak: "ReplayGain album peak",
+  replayGainAlbumMinMax: "ReplayGain album min/max",
+  replayGainAlbumRange: "ReplayGain album range",
+  replayGainReferenceLoudness: "ReplayGain reference loudness",
+  replayGainUndo: "ReplayGain undo",
+  mbRecordingId: "MusicBrainz recording ID",
+  mbReleaseTrackId: "MusicBrainz release track ID",
+  mbReleaseId: "MusicBrainz release ID",
+  mbArtistId: "MusicBrainz artist ID",
+  mbAlbumArtistId: "MusicBrainz album artist ID",
+  mbReleaseGroupId: "MusicBrainz release group ID",
+  mbWorkId: "MusicBrainz work ID",
+  mbDiscId: "MusicBrainz disc ID",
+  mbTrmId: "MusicBrainz TRM ID",
+  mbComposerId: "MusicBrainz composer ID",
+  mbOriginalArtistId: "MusicBrainz original artist ID",
+  mbOriginalReleaseId: "MusicBrainz original release ID",
   picture: "Embedded artwork",
 };
 export function trackType(type?: ITrackInfo["type"]): string {
@@ -61,10 +105,22 @@ export function trackType(type?: ITrackInfo["type"]): string {
       : `Unknown (${type})`;
 }
 export function trackEntries(track: ITrackInfo): [string, unknown][] {
-  return Object.entries(track).map(([key, value]) => [
-    key,
-    key === "type" ? trackType(track.type) : value,
-  ]);
+  return Object.entries(track)
+    .filter(([key]) => key !== "tags")
+    .map(([key, value]) => [
+      key,
+      key === "type" ? trackType(track.type) : value,
+    ]);
+}
+/** Chapter start, and end when known; timestamps are in units of `timeScale`. */
+export function chapterTime({ start, end, timeScale = 1 }: IChapter): string {
+  const from = duration(start / timeScale);
+  return end === undefined ? from : `${from} – ${duration(end / timeScale)}`;
+}
+/** Only link absolute web addresses: tags are untrusted, and may hold any text. */
+export function webUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return;
+  return URL.canParse(value.trim()) ? value.trim() : undefined;
 }
 export function label(key: string): string {
   return (
@@ -105,6 +161,7 @@ export function display(value: unknown, key = ""): string {
       return `${value / 1000} kHz`;
     if (key === "bitsPerSample" || key === "bitDepth") return `${value}-bit`;
     if (key === "frameRate") return `${value} fps`;
+    if (key === "rotation") return `${value}° clockwise`;
     return String(value);
   }
   if (Array.isArray(value))
@@ -112,8 +169,12 @@ export function display(value: unknown, key = ""): string {
   if (typeof value === "object") {
     if (key === "timeBase" && "numerator" in value && "denominator" in value)
       return `${value.numerator}/${value.denominator} seconds per tick`;
-    if ("no" in value && "of" in value)
-      return `${value.no ?? "—"}${value.of == null ? "" : ` / ${value.of}`}`;
+    if (key === "chapters") {
+      const chapter = value as IChapter;
+      return `${chapterTime(chapter)} ${chapter.title}`;
+    }
+    if (key === "customTags" && "name" in value && "value" in value)
+      return `${value.name}: ${value.value}`;
     return Object.entries(value)
       .map(([k, v]) => `${label(k)}: ${display(v, k)}`)
       .join("\n");

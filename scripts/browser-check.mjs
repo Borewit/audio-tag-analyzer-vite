@@ -50,7 +50,7 @@ for (let i = 0; i < 4; i++) {
       });
     const recordingUrl =
       "https://musicbrainz.org/recording/f151cb94-c909-46a8-ad99-fb77391abfb8";
-    const recordingLink = row("musicbrainz_recordingid").getByRole("link");
+    const recordingLink = row("mbRecordingId").getByRole("link");
     assert.equal(await recordingLink.getAttribute("href"), recordingUrl);
     assert.equal(await recordingLink.innerText(), recordingUrl);
     assert.equal(await recordingLink.getAttribute("target"), "_blank");

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { selectCover } from "music-metadata";
+import { getArtist, selectCover } from "music-metadata";
 import type {
-  IAudioMetadata,
+  IChapter,
   ICommonTagsResult,
   IPicture,
+  IUrlTag,
 } from "music-metadata";
 import {
   AudioLines,
@@ -27,19 +28,22 @@ import {
 } from "lucide-react";
 import {
   bytes,
+  chapterTime,
   display,
   duration,
   json,
   label,
   trackEntries,
   trackType,
+  webUrl,
+  type ParsedMetadata,
 } from "./metadata";
 import { commonMusicBrainzUrl, musicBrainzUrl } from "./musicbrainz";
 
 type Entry = {
   id: string;
   file: File;
-  metadata?: IAudioMetadata;
+  metadata?: ParsedMetadata;
   error?: string;
 };
 type Section = "overview" | "common" | "format" | "artwork" | "native" | "json";
@@ -116,6 +120,37 @@ function Player({ file }: { file: File }) {
     </div>
   );
 }
+function WebLink({ value }: { value: string }) {
+  const url = webUrl(value);
+  return url ? (
+    <a
+      className="musicbrainz-link"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {value}
+    </a>
+  ) : (
+    <span>{value}</span>
+  );
+}
+function Chapter({ chapter }: { chapter: IChapter }) {
+  return (
+    <div className="chapter">
+      {chapter.image && <Artwork picture={chapter.image} />}
+      <div>
+        <span className="muted">{chapterTime(chapter)}</span>{" "}
+        {chapter.title || "Untitled chapter"}
+        {chapter.url && (
+          <div>
+            <WebLink value={chapter.url.url} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 function Value({
   value,
   name,
@@ -159,7 +194,20 @@ function Value({
       </div>
     );
   if (name === "timeBase") return <span>{display(value, name)}</span>;
-  if (value && typeof value === "object" && !("no" in value && "of" in value))
+  if (common && name === "chapters")
+    return <Chapter chapter={value as IChapter} />;
+  if (common && name === "customTags")
+    return <span>{display(value, name)}</span>;
+  if (common && name === "urls") {
+    const link = value as IUrlTag;
+    return (
+      <div>
+        <span className="muted">{link.description || label(link.type)}: </span>
+        <WebLink value={link.url} />
+      </div>
+    );
+  }
+  if (value && typeof value === "object")
     return (
       <div className="nested">
         {Object.entries(value).map(([key, v]) => (
@@ -172,14 +220,8 @@ function Value({
             (value.owner_identifier === "http://musicbrainz.org" ||
               value.owner_identifier === "https://musicbrainz.org") &&
             v instanceof Uint8Array &&
-            musicBrainzUrl(
-              "musicbrainz_recordingid",
-              new TextDecoder().decode(v),
-            ) ? (
-              <Value
-                value={new TextDecoder().decode(v)}
-                name="musicbrainz_recordingid"
-              />
+            musicBrainzUrl("mbRecordingId", new TextDecoder().decode(v)) ? (
+              <Value value={new TextDecoder().decode(v)} name="mbRecordingId" />
             ) : (
               <Value value={v} name={key} />
             )}
@@ -187,6 +229,12 @@ function Value({
         ))}
       </div>
     );
+  if (
+    common &&
+    ["website", "license", "podcastUrl"].includes(name) &&
+    typeof value === "string"
+  )
+    return <WebLink value={value} />;
   const idUrl = musicBrainzUrl(name, value, native);
   const url = idUrl ?? (common && commonMusicBrainzUrl(name, common, index));
   return (
@@ -269,6 +317,7 @@ function Detail({ entry }: { entry: Entry }) {
       </div>
     );
   const { common, format, native, quality } = metadata;
+  const artist = getArtist(common);
   const commonEntries = Object.entries(common);
   const nativeCount = Object.values(native).reduce(
     (total, tags) => total + tags.length,
@@ -298,8 +347,8 @@ function Detail({ entry }: { entry: Entry }) {
             )}
           </h2>
           <p>
-            {common.artist ? (
-              <Value value={common.artist} name="artist" common={common} />
+            {artist ? (
+              <Value value={artist} name="artist" common={common} />
             ) : (
               "Unknown artist"
             )}
@@ -426,13 +475,15 @@ function Detail({ entry }: { entry: Entry }) {
                   "title",
                   "artist",
                   "album",
-                  "albumartist",
+                  "albumArtist",
                   "year",
                   "date",
-                  "genre",
-                  "track",
-                  "disk",
-                  "composer",
+                  "genres",
+                  "trackNumber",
+                  "trackTotal",
+                  "discNumber",
+                  "discTotal",
+                  "composers",
                 ].includes(key),
               )}
             />
@@ -487,8 +538,9 @@ function Detail({ entry }: { entry: Entry }) {
         {section === "format" && (
           <>
             <TagTable
+              // Chapters are shown with the common tags; format.chapters is deprecated.
               entries={Object.entries(format).filter(
-                ([key]) => key !== "trackInfo",
+                ([key]) => key !== "trackInfo" && key !== "chapters",
               )}
               query={query}
             />
@@ -498,6 +550,16 @@ function Detail({ entry }: { entry: Entry }) {
                   {trackType(track.type)} track {index + 1}
                 </h4>
                 <TagTable entries={trackEntries(track)} query={query} />
+                {track.tags && track.tags.length > 0 && (
+                  <>
+                    <h5>Track tags</h5>
+                    <TagTable
+                      entries={track.tags.map((t) => [t.id, t.value])}
+                      query={query}
+                      native
+                    />
+                  </>
+                )}
               </section>
             ))}
           </>
@@ -600,7 +662,7 @@ export default function App() {
       );
       workers.current.set(entry.id, worker);
       const finish = (result: {
-        metadata?: IAudioMetadata;
+        metadata?: ParsedMetadata;
         error?: string;
       }) => {
         setEntries((previous) =>
@@ -706,7 +768,7 @@ export default function App() {
           </div>
           <div className="drop-copy">
             <h2>Drop your audio files here</h2>
-            <p>MP3, FLAC, M4A, OGG, WAV, AIFF, CAF, and more</p>
+            <p>MP3, FLAC, M4A, OGG, WAV, AIFF, CAF, AMR, and more</p>
           </div>
           <button className="primary" onClick={() => input.current?.click()}>
             <Plus size={18} />
