@@ -723,6 +723,15 @@ h4 {
 .nested > div + div {
   margin-top: 5px;
 }
+.chapter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.native-group h5 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
 .muted {
   color: #796687;
   font-size: 13px;
