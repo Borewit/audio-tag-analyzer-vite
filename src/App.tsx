@@ -29,6 +29,7 @@ import {
 import {
   bytes,
   chapterTime,
+  chapterTitle,
   display,
   duration,
   json,
@@ -141,9 +142,12 @@ function Chapter({ chapter }: { chapter: IChapter }) {
       {chapter.image && <Artwork picture={chapter.image} />}
       <div>
         <span className="muted">{chapterTime(chapter)}</span>{" "}
-        {chapter.title || "Untitled chapter"}
+        {chapterTitle(chapter)}
         {chapter.url && (
           <div>
+            {chapter.url.description && (
+              <span className="muted">{chapter.url.description}: </span>
+            )}
             <WebLink value={chapter.url.url} />
           </div>
         )}
@@ -192,6 +196,13 @@ function Value({
           />
         ))}
       </div>
+    );
+  if (name === "sphericalXml" && typeof value === "string")
+    return (
+      <details>
+        <summary>{value.length} characters of XML</summary>
+        <pre>{value}</pre>
+      </details>
     );
   if (name === "timeBase") return <span>{display(value, name)}</span>;
   if (common && name === "chapters")
@@ -348,7 +359,12 @@ function Detail({ entry }: { entry: Entry }) {
           </h2>
           <p>
             {artist ? (
-              <Value value={artist} name="artist" common={common} />
+              <Value
+                value={artist}
+                name="artist"
+                // A credit joined from several artists must not link to one of them.
+                common={artist === common.artist ? common : undefined}
+              />
             ) : (
               "Unknown artist"
             )}
@@ -550,6 +566,7 @@ function Detail({ entry }: { entry: Entry }) {
                   {trackType(track.type)} track {index + 1}
                 </h4>
                 <TagTable entries={trackEntries(track)} query={query} />
+                {/* Deprecated by music-metadata, but the only source of other track tags. */}
                 {track.tags && track.tags.length > 0 && (
                   <>
                     <h5>Track tags</h5>
