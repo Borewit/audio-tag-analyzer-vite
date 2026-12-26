@@ -64,6 +64,7 @@ export const labels: Record<string, string> = {
   bitDepth: "Bit depth",
   frameRate: "Frame rate",
   pixelWidth: "Pixel width",
+  sphericalXml: "Spherical video XML",
   pixelHeight: "Pixel height",
   flagEnabled: "Enabled",
   flagDefault: "Default track",
@@ -117,10 +118,19 @@ export function chapterTime({ start, end, timeScale = 1 }: IChapter): string {
   const from = duration(start / timeScale);
   return end === undefined ? from : `${from} – ${duration(end / timeScale)}`;
 }
+export function chapterTitle(chapter: IChapter): string {
+  return chapter.title || "Untitled chapter";
+}
 /** Only link absolute web addresses: tags are untrusted, and may hold any text. */
 export function webUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || !/^https?:\/\//i.test(value.trim())) return;
-  return URL.canParse(value.trim()) ? value.trim() : undefined;
+  try {
+    // URL.canParse is missing in some browsers the build targets.
+    new URL(value.trim());
+    return value.trim();
+  } catch {
+    return;
+  }
 }
 export function label(key: string): string {
   return (
@@ -171,7 +181,14 @@ export function display(value: unknown, key = ""): string {
       return `${value.numerator}/${value.denominator} seconds per tick`;
     if (key === "chapters") {
       const chapter = value as IChapter;
-      return `${chapterTime(chapter)} ${chapter.title}`;
+      return [
+        chapterTime(chapter),
+        chapterTitle(chapter),
+        chapter.url?.description,
+        chapter.url?.url,
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
     if (key === "customTags" && "name" in value && "value" in value)
       return `${value.name}: ${value.value}`;

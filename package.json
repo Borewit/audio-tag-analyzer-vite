@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "lucide-react": "^1.57.0",
-    "music-metadata": "^13.6.5",
+    "music-metadata": "^13.8.0",
     "react": "^19.0.0",
     "react-dom": "^19.3.1",
-    "strtok3": "^10.10.1"
+    "strtok3": "^10.11.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

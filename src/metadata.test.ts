@@ -54,6 +54,18 @@ describe("human-readable metadata", () => {
     expect(display([{ ...chapter, timeScale: 1000 }], "chapters")).toBe(
       "0:17 – 18:31 Two",
     );
+    expect(
+      display(
+        [
+          {
+            title: "",
+            start: 0,
+            url: { url: "https://example.org/notes", description: "Notes" },
+          },
+        ],
+        "chapters",
+      ),
+    ).toBe("0:00 Untitled chapter Notes https://example.org/notes");
   });
   it("formats custom tags and links only web addresses", () => {
     expect(display([{ name: "Source", value: "WEB" }], "customTags")).toBe(
