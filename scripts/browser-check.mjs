@@ -228,13 +228,24 @@ await page.waitForFunction(
 await page
   .locator(".timeline [aria-current]", { hasText: "then notes fill in" })
   .waitFor();
+// The position is kept when the timeline is shown again while paused.
+await page.locator("audio").evaluate((audio) => audio.pause());
+await page.getByRole("button", { name: "Common tags", exact: true }).click();
+await page.getByRole("button", { name: "Overview", exact: true }).click();
+await page
+  .locator(".timeline [aria-current]", { hasText: "Arpeggio" })
+  .waitFor();
 await page.getByRole("link", { name: "Use it in your app" }).first().click();
 const code = page.getByLabel("Code example");
 assert.match(
   await code.innerText(),
   /parseBlob[^]*common\.title; \/\/ "Hidden in Plain Sound"/,
 );
+await page.context().grantPermissions(["clipboard-write"]);
+await page.getByRole("button", { name: "Copy code" }).click();
+await page.getByText("Copied", { exact: true }).waitFor();
 await page.getByRole("button", { name: "Node.js", exact: true }).click();
+assert.equal(await page.getByText("Copied", { exact: true }).count(), 0);
 assert.match(await code.innerText(), /parseFile\("demo-track\.mp3"/);
 // The files are kept when going back.
 await page.getByRole("link", { name: "Back to your files" }).click();

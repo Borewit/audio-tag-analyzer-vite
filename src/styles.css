@@ -521,6 +521,7 @@ audio {
   background: var(--paper);
 }
 .tabs button:focus-visible {
+  outline-color: var(--navy);
   outline-offset: -4px;
   box-shadow: none;
 }
@@ -554,7 +555,7 @@ audio {
   color: var(--soft);
 }
 .search:focus-within {
-  outline: 3px solid var(--amber);
+  outline: 3px solid var(--navy);
 }
 .search input {
   border: 0;
@@ -800,6 +801,7 @@ audio {
   background: var(--paper);
 }
 .timeline button:focus-visible {
+  outline-color: var(--navy);
   outline-offset: -3px;
   box-shadow: none;
 }

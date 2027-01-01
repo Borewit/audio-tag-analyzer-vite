@@ -130,6 +130,8 @@ function usePlayback(audio: RefObject<HTMLAudioElement | null>) {
     const element = audio.current;
     if (!element) return;
     const update = () => setTime(element.currentTime);
+    // The player may have been used before this was shown.
+    update();
     element.addEventListener("timeupdate", update);
     element.addEventListener("seeking", update);
     return () => {
