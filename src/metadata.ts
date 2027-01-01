@@ -1,11 +1,15 @@
 import {
   getCodecDisplayName,
+  lrcToLyrics,
+  lyricsToLrc,
+  TimestampFormat,
   TrackType,
   type IAudioMetadata,
   type IChapter,
   type ICodec,
   type ICommonTagsResult,
   type IFormat,
+  type ILyricsTag,
   type ISharedTagsResult,
   type ITrack,
 } from "music-metadata";
@@ -172,6 +176,57 @@ export function webUrl(value: unknown): string | undefined {
     return;
   }
 }
+const mappingPage = "https://borewit.github.io/music-metadata/doc/mapping/";
+/** Common fields which music-metadata composes, instead of mapping a native tag to them. */
+const unmappedKeys = ["chapters", "customTags", "urls"];
+const mappedTagTypes = [
+  "ID3v1",
+  "ID3v2.2",
+  "ID3v2.3",
+  "ID3v2.4",
+  "iTunes",
+  "vorbis",
+  "APEv2",
+  "asf",
+  "exif",
+  "matroska",
+  "AIFF",
+  "CAF",
+];
+/** The music-metadata table which lists the native tags of each common tag. */
+export function mappingUrl(): string {
+  return mappingPage;
+}
+export function commonMappingUrl(key: string): string | undefined {
+  return unmappedKeys.includes(key)
+    ? undefined
+    : `${mappingPage}#${encodeURIComponent(key)}`;
+}
+export function nativeMappingUrl(tagType: string): string | undefined {
+  return mappedTagTypes.includes(tagType)
+    ? `${mappingPage}?formats=${encodeURIComponent(tagType)}`
+    : undefined;
+}
+export type LyricLine = { text: string; /** In seconds */ start?: number };
+/** Lines of lyrics, with the time of each line when synchronized. */
+export function lyricLines(lyrics: ILyricsTag): LyricLine[] {
+  const timed =
+    lyrics.timeStampFormat === TimestampFormat.milliseconds &&
+    lyrics.syncText.some(({ timestamp }) => timestamp !== undefined);
+  if (!timed) {
+    const text =
+      lyrics.text ?? lyrics.syncText.map((line) => line.text).join("\n");
+    return text.trim() ? text.split(/\r?\n/).map((text) => ({ text })) : [];
+  }
+  // Joins words or syllables which have a time of their own to lines.
+  const lrc = lyricsToLrc(lyrics);
+  return ((lrc && lrcToLyrics(lrc)) || lyrics).syncText.map(
+    ({ text, timestamp }) => ({
+      text: text.trim(),
+      start: timestamp === undefined ? undefined : timestamp / 1000,
+    }),
+  );
+}
 export function label(key: string): string {
   return (
     labels[key] ??
@@ -192,6 +247,12 @@ export function duration(n?: number): string {
   return s >= 3600
     ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`
     : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+/** Properties of an object, or the items of a map such as the frames of an ID3v2 chapter. */
+export function properties(value: object): [string, unknown][] {
+  return value instanceof Map
+    ? Array.from(value, ([key, item]) => [String(key), item])
+    : Object.entries(value);
 }
 export function display(value: unknown, key = ""): string {
   if (value === null || value === undefined) return "—";
@@ -232,12 +293,12 @@ export function display(value: unknown, key = ""): string {
     }
     if (key === "customTags" && "name" in value && "value" in value)
       return `${value.name}: ${value.value}`;
-    const properties = Object.entries(value).map(
+    const lines = properties(value).map(
       ([k, v]) => `${label(k)}: ${display(v, k)}`,
     );
     if (isCodec(key, value))
-      properties.unshift(getCodecDisplayName(value) ?? "Unknown");
-    return properties.join("\n");
+      lines.unshift(getCodecDisplayName(value) ?? "Unknown");
+    return lines.join("\n");
   }
   return String(value);
 }
@@ -247,9 +308,11 @@ export function json(value: unknown): string {
     (_key, v) =>
       v instanceof Uint8Array
         ? { type: "Uint8Array", data: Array.from(v) }
-        : typeof v === "bigint"
-          ? String(v)
-          : v,
+        : v instanceof Map
+          ? Object.fromEntries(v)
+          : typeof v === "bigint"
+            ? String(v)
+            : v,
     2,
   );
 }

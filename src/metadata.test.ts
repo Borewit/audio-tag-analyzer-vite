@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { TrackType } from "music-metadata";
+import { LyricsContentType, TimestampFormat, TrackType } from "music-metadata";
 import {
   bytes,
   chapterTime,
+  commonMappingUrl,
+  lyricLines,
+  nativeMappingUrl,
   display,
   duration,
   formatEntries,
@@ -175,4 +178,42 @@ describe("human-readable metadata", () => {
     expect(trackType()).toBe("Unknown");
     expect(trackType(999)).toBe("Unknown (999)");
   });
+});
+it("shows and exports the items of a map", () => {
+  const value = { frames: new Map([["TIT2", "Intro"]]) };
+  expect(display(value)).toBe("Frames: TIT2: Intro");
+  expect(JSON.parse(json(value))).toEqual({ frames: { TIT2: "Intro" } });
+});
+it("links tags to the mapping of music-metadata", () => {
+  const page = "https://borewit.github.io/music-metadata/doc/mapping/";
+  expect(commonMappingUrl("title")).toBe(`${page}#title`);
+  expect(commonMappingUrl("chapters")).toBeUndefined();
+  expect(nativeMappingUrl("ID3v2.3")).toBe(`${page}?formats=ID3v2.3`);
+  expect(nativeMappingUrl("unknown")).toBeUndefined();
+});
+it("lists the lines of lyrics, with their time when synchronized", () => {
+  const contentType = LyricsContentType.lyrics;
+  expect(
+    lyricLines({
+      contentType,
+      timeStampFormat: TimestampFormat.milliseconds,
+      syncText: [
+        { text: "One", timestamp: 0 },
+        { text: "Two", timestamp: 2500 },
+      ],
+    }),
+  ).toEqual([
+    { text: "One", start: 0 },
+    { text: "Two", start: 2.5 },
+  ]);
+  const unsynchronized = {
+    contentType,
+    timeStampFormat: TimestampFormat.notSynchronized,
+    syncText: [],
+  };
+  expect(lyricLines({ ...unsynchronized, text: "One\nTwo" })).toEqual([
+    { text: "One" },
+    { text: "Two" },
+  ]);
+  expect(lyricLines(unsynchronized)).toEqual([]);
 });

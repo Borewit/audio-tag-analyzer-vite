@@ -45,9 +45,12 @@ for (let i = 0; i < 4; i++) {
   await page.getByRole("button", { name: "Common tags", exact: true }).click();
   if (i === 3) {
     const row = (name) =>
-      page.locator(".tag-row").filter({
-        has: page.locator("code", { hasText: new RegExp(`^${name}$`) }),
-      });
+      page
+        .locator(".tag-row")
+        .filter({
+          has: page.locator("code", { hasText: new RegExp(`^${name}$`) }),
+        })
+        .locator(".tag-value");
     const recordingUrl =
       "https://musicbrainz.org/recording/f151cb94-c909-46a8-ad99-fb77391abfb8";
     const recordingLink = row("mbRecordingId").getByRole("link");
@@ -132,7 +135,7 @@ await page
 assert.equal(await page.locator(".file-item").count(), 4);
 await page.getByRole("button", { name: "Clear all", exact: true }).click();
 await page
-  .getByRole("heading", { name: "Meet your music’s metadata." })
+  .getByRole("heading", { name: "Read every tag in your audio files" })
   .waitFor();
 assert.deepEqual(errors, []);
 // A generated PCM WAV verifies actual playback without copyrighted fixtures.
@@ -195,6 +198,48 @@ assert.match(await audioTrack.innerText(), /1 seconds/);
 assert.match(await audioTrack.innerText(), /Bit depth: 16-bit/);
 assert.match(await audioTrack.innerText(), /PCM\s+Name: pcm_s16be\s+ID: lpcm/);
 assert.match(await page.locator(".chips").innerText(), /CAF\s+PCM/);
+assert.deepEqual(errors, []);
+// The demo track, its chapter titles within native tags, and the code example.
+await page.getByRole("button", { name: "Clear all", exact: true }).click();
+await page.getByRole("button", { name: "Try a demo track" }).click();
+await page
+  .getByRole("heading", { name: "Hidden in Plain Sound", exact: true })
+  .waitFor();
+await page.getByRole("button", { name: "Native tags", exact: true }).click();
+assert.match(await page.locator(".native-group").innerText(), /Arpeggio/);
+assert.equal(
+  await page
+    .getByRole("link", { name: "How ID3v2.4 maps to common tags" })
+    .getAttribute("href"),
+  "https://borewit.github.io/music-metadata/doc/mapping/?formats=ID3v2.4",
+);
+await page.getByRole("button", { name: "Overview", exact: true }).click();
+assert.equal(
+  await page
+    .getByRole("link", { name: "title", exact: true })
+    .getAttribute("href"),
+  "https://borewit.github.io/music-metadata/doc/mapping/#title",
+);
+await page.locator("audio").evaluate((audio) => (audio.muted = true));
+await page.getByRole("button", { name: "0:05 Arpeggio" }).click();
+await page.waitForFunction(
+  () => document.querySelector("audio").currentTime > 5,
+);
+await page
+  .locator(".timeline [aria-current]", { hasText: "then notes fill in" })
+  .waitFor();
+await page.getByRole("link", { name: "Use it in your app" }).first().click();
+const code = page.getByLabel("Code example");
+assert.match(
+  await code.innerText(),
+  /parseBlob[^]*common\.title; \/\/ "Hidden in Plain Sound"/,
+);
+await page.getByRole("button", { name: "Node.js", exact: true }).click();
+assert.match(await code.innerText(), /parseFile\("demo-track\.mp3"/);
+// The files are kept when going back.
+await page.getByRole("link", { name: "Back to your files" }).click();
+await page.locator(".file-item").waitFor();
+assert.equal(await page.locator(".file-item").count(), 1);
 assert.deepEqual(errors, []);
 await browser.close();
 console.log(
