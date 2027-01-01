@@ -89,7 +89,8 @@ export function UsePage({
               </button>
             ))}
           </div>
-          <CopyButton text={snippetText(lines)} name="code" />
+          {/* A new button for each platform: the other example was not copied. */}
+          <CopyButton key={platform} text={snippetText(lines)} name="code" />
         </div>
         <pre tabIndex={0} aria-label="Code example">
           <code>
