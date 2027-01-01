@@ -289,6 +289,31 @@ describe("words with their own time", () => {
       ),
     ).toEqual(lines);
   });
+  it("keeps spaces which have a time of their own", () => {
+    expect(
+      sync([1000, "<00:01.00>One<00:01.25> <00:01.50>two"], [4000, "Next"])[0],
+    ).toEqual(lines[0]);
+  });
+  it("keeps the time of a single word which starts after its line", () => {
+    const [line] = sync([1000, "<00:02.00>Hello"]);
+    expect(line).toEqual({
+      text: "Hello",
+      start: 1,
+      words: [{ text: "Hello", start: 2 }],
+    });
+    expect(toLrc([line], true)).toContain("00:02.000");
+  });
+  it("keeps an empty line until the next word", () => {
+    expect(sync([1000, "One"], [2000, "\n"], [5000, "Two"])).toEqual([
+      { text: "One", start: 1 },
+      { text: "", start: 2 },
+      { text: "Two", start: 5 },
+    ]);
+    expect(sync([1000, "One"], [5000, "\n"], [5000, "Two"])).toEqual([
+      { text: "One", start: 1 },
+      { text: "Two", start: 5 },
+    ]);
+  });
   it("keeps lines without words", () => {
     expect(sync([1000, "I <3 you"], [2000, "Two"])).toEqual([
       { text: "I <3 you", start: 1 },
