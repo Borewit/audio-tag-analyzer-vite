@@ -7,11 +7,12 @@ self.onmessage = async ({ data }: MessageEvent<{ file: File }>) => {
       fileInfo: { path: data.file.name },
     });
     try {
+      const start = performance.now();
       const metadata = await parseFromTokenizer(tokenizer, {
         duration: true,
         includeChapters: true,
       });
-      self.postMessage({ metadata });
+      self.postMessage({ metadata, elapsed: performance.now() - start });
     } finally {
       await tokenizer.close();
     }

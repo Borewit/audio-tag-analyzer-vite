@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { getArtist, getCodecDisplayName, selectCover } from "music-metadata";
 import type {
   IChapter,
   ICommonTagsResult,
   IPicture,
+  ILyricsTag,
   IUrlTag,
 } from "music-metadata";
 import {
   AudioLines,
+  ArrowRight,
   ArrowUpRight,
   Upload,
   Plus,
@@ -17,19 +19,16 @@ import {
   Search,
   Download,
   Music2,
-  Tags,
-  SlidersHorizontal,
-  Image,
-  Code2,
   Check,
   AlertTriangle,
   Headphones,
-  Layers,
+  Play,
 } from "lucide-react";
 import {
   bytes,
   chapterTime,
   chapterTitle,
+  commonMappingUrl,
   display,
   duration,
   formatEntries,
@@ -37,28 +36,54 @@ import {
   isCodec,
   json,
   label,
+  lyricLines,
+  nativeMappingUrl,
+  properties,
   trackEntries,
   trackType,
   webUrl,
   type ParsedMetadata,
 } from "./metadata";
 import { commonMusicBrainzUrl, musicBrainzUrl } from "./musicbrainz";
+import { libraryUrl, UsePage } from "./UsePage";
 
 type Entry = {
   id: string;
   file: File;
   metadata?: ParsedMetadata;
+  /** Parsing time in milliseconds */
+  elapsed?: number;
   error?: string;
 };
 type Section = "overview" | "common" | "format" | "artwork" | "native" | "json";
 const sections = [
-  { id: "overview", title: "Overview", icon: Layers },
-  { id: "common", title: "Common tags", icon: Tags },
-  { id: "format", title: "Media details", icon: SlidersHorizontal },
-  { id: "artwork", title: "Artwork", icon: Image },
-  { id: "native", title: "Native tags", icon: Code2 },
-  { id: "json", title: "Raw JSON", icon: Code2 },
+  { id: "overview", title: "Overview" },
+  { id: "common", title: "Common tags" },
+  { id: "format", title: "Media details" },
+  { id: "artwork", title: "Artwork" },
+  { id: "native", title: "Native tags" },
+  { id: "json", title: "Raw JSON" },
 ] as const;
+const demoTrackUrl = new URL("./assets/demo-track.mp3", import.meta.url).href;
+const overviewKeys: (keyof ICommonTagsResult)[] = [
+  "title",
+  "artist",
+  "album",
+  "albumArtist",
+  "composers",
+  "genres",
+  "bpm",
+  "key",
+  "year",
+  "date",
+  "trackNumber",
+  "trackTotal",
+  "discNumber",
+  "discTotal",
+  "isrcs",
+  "replayGainTrackGain",
+  "mbRecordingId",
+];
 function useObjectUrl(blob?: Blob) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -98,7 +123,106 @@ function Artwork({
     </div>
   );
 }
-function Player({ file }: { file: File }) {
+/** The playback position in seconds. */
+function usePlayback(audio: RefObject<HTMLAudioElement | null>) {
+  const [time, setTime] = useState(0);
+  useEffect(() => {
+    const element = audio.current;
+    if (!element) return;
+    const update = () => setTime(element.currentTime);
+    element.addEventListener("timeupdate", update);
+    element.addEventListener("seeking", update);
+    return () => {
+      element.removeEventListener("timeupdate", update);
+      element.removeEventListener("seeking", update);
+    };
+  }, [audio]);
+  return time;
+}
+/** Index of the last item which has started. */
+function currentIndex(starts: (number | undefined)[], time: number): number {
+  return starts.reduce<number>(
+    (last, start, i) => (start !== undefined && start <= time ? i : last),
+    -1,
+  );
+}
+/** Chapters and lyrics next to each other: select one to listen from there. */
+function Timeline({
+  chapters = [],
+  lyrics = [],
+  audio,
+}: {
+  chapters?: IChapter[];
+  lyrics?: ILyricsTag[];
+  audio: RefObject<HTMLAudioElement | null>;
+}) {
+  const time = usePlayback(audio);
+  const lines = lyrics.map(lyricLines).find((lines) => lines.length) ?? [];
+  if (!chapters.length && !lines.length) return null;
+  function listenFrom(start: number) {
+    if (!audio.current) return;
+    audio.current.currentTime = start;
+    // Rejected when the browser cannot play the file, which the player reports.
+    audio.current.play().catch(() => {});
+  }
+  const starts = chapters.map(({ start, timeScale = 1 }) => start / timeScale);
+  const chapter = currentIndex(starts, time);
+  const line = currentIndex(
+    lines.map(({ start }) => start),
+    time,
+  );
+  return (
+    <div className="timeline">
+      {chapters.length > 0 && (
+        <section>
+          <h4>Chapters</h4>
+          <ol>
+            {chapters.map((item, i) => (
+              <li key={i}>
+                <button
+                  aria-current={i === chapter ? "true" : undefined}
+                  onClick={() => listenFrom(starts[i])}
+                >
+                  <time>{duration(starts[i])}</time>
+                  {chapterTitle(item)}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {lines.length > 0 && (
+        <section>
+          <h4>Lyrics</h4>
+          <ol>
+            {lines.map(({ text, start }, i) => (
+              <li key={i}>
+                {start === undefined ? (
+                  <p>{text}</p>
+                ) : (
+                  <button
+                    aria-current={i === line ? "true" : undefined}
+                    onClick={() => listenFrom(start)}
+                  >
+                    <time>{duration(start)}</time>
+                    {text}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  );
+}
+function Player({
+  file,
+  audio,
+}: {
+  file: File;
+  audio: RefObject<HTMLAudioElement | null>;
+}) {
   const url = useObjectUrl(file);
   const [failed, setFailed] = useState(false);
   return (
@@ -106,9 +230,9 @@ function Player({ file }: { file: File }) {
       <div className="player-label">
         <Headphones size={17} />
         <span>Listen to this file</span>
-        <small>Local playback</small>
       </div>
       <audio
+        ref={audio}
         controls
         preload="metadata"
         src={url}
@@ -238,7 +362,7 @@ function Value({
   if (value && typeof value === "object")
     return (
       <div className="nested">
-        {Object.entries(value).map(([key, v]) => (
+        {properties(value).map(([key, v]) => (
           <div key={key}>
             <span className="muted">{label(key)}: </span>
             {native &&
@@ -283,6 +407,26 @@ function Value({
     </span>
   );
 }
+/** Property name, which for a common tag links to the native tags it is read from. */
+function FieldName({ name, link }: { name: string; link: boolean }) {
+  const url = link ? commonMappingUrl(name) : undefined;
+  return (
+    <code>
+      {url ? (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Native tags which map to ${name} (opens in a new tab)`}
+        >
+          {name}
+        </a>
+      ) : (
+        name
+      )}
+    </code>
+  );
+}
 function TagTable({
   entries,
   query = "",
@@ -300,12 +444,12 @@ function TagTable({
       .includes(query.toLowerCase()),
   );
   return filtered.length ? (
-    <div className="tag-table">
+    <div className={native ? "native-tags" : undefined}>
       {filtered.map(([key, value], index) => (
         <div className="tag-row" key={`${key}-${index}`}>
           <div>
             <span className="tag-label">{native ? key : label(key)}</span>
-            {!native && <code>{key}</code>}
+            {!native && <FieldName name={key} link={common !== undefined} />}
           </div>
           <div className="tag-value">
             <Value value={value} name={key} common={common} native={native} />
@@ -319,9 +463,13 @@ function TagTable({
     </p>
   );
 }
+function plural(count: number, name: string): string {
+  return `${count} ${name}${count === 1 ? "" : "s"}`;
+}
 function Detail({ entry }: { entry: Entry }) {
   const [section, setSection] = useState<Section>("overview");
   const [query, setQuery] = useState("");
+  const audio = useRef<HTMLAudioElement>(null);
   const metadata = entry.metadata;
   if (entry.error)
     return (
@@ -330,15 +478,15 @@ function Detail({ entry }: { entry: Entry }) {
         <h2>We couldn’t read this file</h2>
         <p>{entry.file.name}</p>
         <p>{entry.error}</p>
-        <small>
+        <p>
           Try another audio file. A damaged or unsupported file may not contain
           readable metadata.
-        </small>
+        </p>
       </div>
     );
   if (!metadata)
     return (
-      <div className="empty-state" role="status">
+      <div className="reading">
         <div className="spinner" />
         <h2>Reading your audio file…</h2>
         <p>Extracting tags, artwork, and audio details locally.</p>
@@ -351,6 +499,21 @@ function Detail({ entry }: { entry: Entry }) {
     (total, tags) => total + tags.length,
     0,
   );
+  const pictureCount = common.picture?.length ?? 0;
+  const counts: Partial<Record<Section, number>> = {
+    common: commonEntries.length,
+    format: tracks.length,
+    artwork: pictureCount,
+    native: nativeCount,
+  };
+  const found = [
+    plural(commonEntries.length, "common tag"),
+    plural(nativeCount, "native tag"),
+    pictureCount && plural(pictureCount, "picture"),
+    common.chapters?.length && plural(common.chapters.length, "chapter"),
+    tracks.length && plural(tracks.length, "track"),
+  ].filter(Boolean);
+  const foundText = `${found.slice(0, -1).join(", ")} and ${found.at(-1)}`;
   function download() {
     const url = URL.createObjectURL(
       new Blob([json(metadata)], { type: "application/json" }),
@@ -366,7 +529,6 @@ function Detail({ entry }: { entry: Entry }) {
       <div className="track-header">
         <Artwork picture={selectCover(common.picture) ?? undefined} large />
         <div className="track-heading">
-          <div className="eyebrow">YOUR AUDIO, DECODED</div>
           <h2>
             {common.title ? (
               <Value value={common.title} name="title" common={common} />
@@ -403,17 +565,29 @@ function Detail({ entry }: { entry: Entry }) {
           </div>
         </div>
         <button
-          className="icon-button export"
-          title="Export metadata as JSON"
+          className="secondary export"
           aria-label="Export metadata as JSON"
           onClick={download}
         >
-          <Download size={19} />
+          <Download size={18} />
+          <span>Export JSON</span>
         </button>
       </div>
-      <Player key={entry.id} file={entry.file} />
+      <p className="receipt">
+        <Check size={19} aria-hidden="true" />
+        <span>
+          <strong>music-metadata</strong> found {foundText}
+          {entry.elapsed !== undefined &&
+            ` in ${Math.max(1, Math.round(entry.elapsed))} ms`}
+          .
+        </span>
+        <a className="text-link" href="#/use">
+          Use it in your app <ArrowRight size={17} />
+        </a>
+      </p>
+      <Player key={entry.id} file={entry.file} audio={audio} />
       <nav className="tabs" aria-label="Metadata sections">
-        {sections.map(({ id, title, icon: Icon }) => (
+        {sections.map(({ id, title }) => (
           <button
             key={id}
             aria-current={section === id ? "page" : undefined}
@@ -422,9 +596,10 @@ function Detail({ entry }: { entry: Entry }) {
               setQuery("");
             }}
           >
-            <Icon size={16} />
             {title}
-            {id === "artwork" && <small>{common.picture?.length || 0}</small>}
+            {counts[id] !== undefined && (
+              <small aria-hidden="true">{counts[id]}</small>
+            )}
           </button>
         ))}
       </nav>
@@ -434,13 +609,13 @@ function Detail({ entry }: { entry: Entry }) {
             <h3>{sections.find((s) => s.id === section)?.title}</h3>
             <p>
               {section === "overview"
-                ? "A closer look at what’s inside your file."
+                ? "The essentials, at a glance."
                 : section === "common"
-                  ? "Normalized tags, across every audio format."
+                  ? "The same names for every audio format. Select a name to see the native tags behind it."
                   : section === "native"
                     ? "Original tags, exactly as stored in the file."
                     : section === "format"
-                      ? "Container statistics and individual audio, video, and other tracks."
+                      ? "The container, and each audio, video, or other track inside it."
                       : section === "artwork"
                         ? "Images embedded in your audio file."
                         : "The complete music-metadata result."}
@@ -494,63 +669,39 @@ function Detail({ entry }: { entry: Entry }) {
                 {format.tagTypes.join(", ") || "None detected"}
               </div>
             </div>
+            <Timeline
+              chapters={common.chapters}
+              lyrics={common.lyrics}
+              audio={audio}
+            />
             <div className="subheading">
               <h4>Track information</h4>
               <button
-                className="text-button"
+                className="text-link"
                 onClick={() => setSection("common")}
               >
-                View all tags <ArrowUpRight size={14} />
+                View all common tags <ArrowRight size={17} />
               </button>
             </div>
             <TagTable
               common={common}
-              entries={commonEntries.filter(([key]) =>
-                [
-                  "title",
-                  "artist",
-                  "album",
-                  "albumArtist",
-                  "year",
-                  "date",
-                  "genres",
-                  "trackNumber",
-                  "trackTotal",
-                  "discNumber",
-                  "discTotal",
-                  "composers",
-                ].includes(key),
-              )}
+              entries={overviewKeys
+                .filter((key) => common[key] !== undefined)
+                .map((key) => [key, common[key]])}
             />
-            <div
-              className={`quality ${quality.warnings.length ? "warning" : ""}`}
-            >
-              {quality.warnings.length ? (
-                <AlertTriangle size={18} />
-              ) : (
-                <ShieldCheck size={18} />
-              )}
-              <div>
-                <strong>
-                  {quality.warnings.length
-                    ? `${quality.warnings.length} parser warning${quality.warnings.length === 1 ? "" : "s"}`
-                    : "Analysis complete"}
-                </strong>
-                <p>
-                  {quality.warnings.length
-                    ? "The parser reported the following issues."
-                    : `${commonEntries.length} common properties and ${nativeCount} native tags extracted. No parser warnings.`}
-                </p>
-                {quality.warnings.length > 0 && (
-                  <details className="warning-details">
-                    <summary>Show all warnings</summary>
-                    {quality.warnings.map((w, i) => (
-                      <p key={i}>{w.message}</p>
-                    ))}
-                  </details>
-                )}
+            {quality.warnings.length > 0 && (
+              <div className="warnings">
+                <AlertTriangle size={20} />
+                <details>
+                  <summary>
+                    {plural(quality.warnings.length, "parser warning")}
+                  </summary>
+                  {quality.warnings.map((w, i) => (
+                    <p key={i}>{w.message}</p>
+                  ))}
+                </details>
               </div>
-            </div>
+            )}
             <details className="file-details">
               <summary>File information</summary>
               <TagTable
@@ -610,6 +761,16 @@ function Detail({ entry }: { entry: Entry }) {
                 <h4>
                   {type}
                   <span className="count">{tags.length}</span>
+                  {nativeMappingUrl(type) && (
+                    <a
+                      className="text-link"
+                      href={nativeMappingUrl(type)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      How {type} maps to common tags <ArrowUpRight size={17} />
+                    </a>
+                  )}
                 </h4>
                 <TagTable
                   entries={tags.map((t) => [t.id, t.value])}
@@ -653,9 +814,11 @@ function Detail({ entry }: { entry: Entry }) {
                 (_key, v) =>
                   v instanceof Uint8Array
                     ? `[${v.length} bytes — included in export]`
-                    : typeof v === "bigint"
-                      ? String(v)
-                      : v,
+                    : v instanceof Map
+                      ? Object.fromEntries(v)
+                      : typeof v === "bigint"
+                        ? String(v)
+                        : v,
                 2,
               )}
             </pre>
@@ -665,10 +828,25 @@ function Detail({ entry }: { entry: Entry }) {
     </>
   );
 }
+type Page = "analyze" | "use";
+function pageOf(hash: string): Page | undefined {
+  if (hash === "#/use") return "use";
+  if (["", "#", "#/"].includes(hash)) return "analyze";
+}
 export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selected, setSelected] = useState<string>();
   const [dragging, setDragging] = useState(false);
+  const [demo, setDemo] = useState<"idle" | "loading" | "failed">("idle");
+  const [page, setPage] = useState<Page>(
+    () => pageOf(location.hash) ?? "analyze",
+  );
+  useEffect(() => {
+    // Other fragments, such as that of the skip link, stay on the page.
+    const update = () => setPage((current) => pageOf(location.hash) ?? current);
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
   const dragDepth = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   const workers = useRef(new Map<string, Worker>());
@@ -689,8 +867,23 @@ export default function App() {
     if (!added.length) return;
     setEntries((previous) => [...previous, ...added]);
     setSelected(added[0].id);
+    if (page !== "analyze") location.hash = "#/";
     queue.current.push(...added);
     processQueue();
+  }
+  async function addDemo() {
+    setDemo("loading");
+    try {
+      const response = await fetch(demoTrackUrl);
+      if (!response.ok) throw new Error(`HTTP status ${response.status}`);
+      const file = new File([await response.blob()], "demo-track.mp3", {
+        type: "audio/mpeg",
+      });
+      setDemo("idle");
+      addFiles([file]);
+    } catch {
+      setDemo("failed");
+    }
   }
   function processQueue() {
     while (workers.current.size < 2 && queue.current.length) {
@@ -702,6 +895,7 @@ export default function App() {
       workers.current.set(entry.id, worker);
       const finish = (result: {
         metadata?: ParsedMetadata;
+        elapsed?: number;
         error?: string;
       }) => {
         setEntries((previous) =>
@@ -759,74 +953,103 @@ export default function App() {
         Skip to analyzer
       </a>
       <header className="site-header">
-        <a className="brand" href="./">
+        <a className="brand" href="#/">
           <span className="brand-icon">
             <AudioLines size={24} />
           </span>
-          <span>
-            Audio Tag Analyzer
-            <span className="brand-sub">A little more behind every track.</span>
-          </span>
+          Audio Tag Analyzer
         </a>
-        <a
-          className="source-link"
-          href="https://github.com/Borewit/audio-tag-analyzer-vite"
-          target="_blank"
-          rel="noreferrer"
-        >
-          View on GitHub <ArrowUpRight size={16} />
-        </a>
+        <nav aria-label="Project links">
+          <a href="#/use" aria-current={page === "use" ? "page" : undefined}>
+            Use it in your app
+          </a>
+          <a href={libraryUrl} target="_blank" rel="noopener noreferrer">
+            music-metadata v{__MUSIC_METADATA_VERSION__}
+            <ArrowUpRight size={17} />
+          </a>
+        </nav>
       </header>
+      <input
+        className="visually-hidden"
+        ref={input}
+        type="file"
+        multiple
+        aria-label="Choose audio files"
+        onChange={(e) => {
+          if (e.target.files) addFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
       <main id="main-content">
-        <section className="intro">
-          <div className="eyebrow">
-            <span className="tiny-dot" /> MADE FOR THE CURIOUS LISTENER
+        {page === "use" ? (
+          <UsePage file={active?.file} metadata={active?.metadata} />
+        ) : entries.length === 0 ? (
+          <div className="hero">
+            <div className="hero-content">
+              <div>
+                <h1>Read every tag in your audio files</h1>
+                <p className="lead">
+                  Titles, cover art, chapters, lyrics, codecs, and the details
+                  most players never show.
+                </p>
+              </div>
+              <section
+                className={`dropzone ${dragging ? "dragging" : ""}`}
+                aria-label="Add audio files"
+              >
+                <Upload size={30} strokeWidth={1.7} aria-hidden="true" />
+                <p className="drop-title">
+                  {dragging
+                    ? "Release to read the files"
+                    : "Drop audio files here"}
+                </p>
+                <div className="drop-actions">
+                  <button
+                    className="primary"
+                    onClick={() => input.current?.click()}
+                  >
+                    <Plus size={20} />
+                    Choose files
+                  </button>
+                  <button
+                    className="ghost"
+                    disabled={demo === "loading"}
+                    onClick={addDemo}
+                  >
+                    <Play size={18} />
+                    Try a demo track
+                  </button>
+                </div>
+                {demo === "failed" && (
+                  <p role="alert">
+                    The demo track could not be loaded. Check your connection,
+                    or choose a file of your own.
+                  </p>
+                )}
+                <p className="privacy-note">
+                  <ShieldCheck size={18} aria-hidden="true" />
+                  Files are read in your browser and never uploaded
+                </p>
+              </section>
+            </div>
           </div>
-          <h1>
-            Every file has a story. <span>Explore yours.</span>
-          </h1>
-          <p>
-            Discover the tags, artwork, and technical details hidden in your
-            audio. All in your browser. All on your device.
-          </p>
-        </section>
-        <input
-          className="visually-hidden"
-          ref={input}
-          type="file"
-          multiple
-          aria-label="Choose audio files"
-          onChange={(e) => {
-            if (e.target.files) addFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        <section className={`dropzone ${dragging ? "dragging" : ""}`}>
-          <div className="upload-icon">
-            <Upload size={25} strokeWidth={1.6} />
-          </div>
-          <div className="drop-copy">
-            <h2>Drop your audio files here</h2>
-            <p>MP3, FLAC, M4A, OGG, WAV, AIFF, CAF, AMR, and more</p>
-          </div>
-          <button className="primary" onClick={() => input.current?.click()}>
-            <Plus size={18} />
-            Choose files
-          </button>
-          <div className="privacy-note">
-            <ShieldCheck size={14} />
-            Your files never leave your device
-          </div>
-        </section>
-        <div className="workspace">
-          <aside className="file-panel">
-            <div className="file-panel-heading">
-              <h2>
-                Your files <span className="count">{entries.length}</span>
-              </h2>
-              {entries.length > 0 && (
+        ) : (
+          <div className="workspace">
+            <h1 className="visually-hidden">Audio Tag Analyzer</h1>
+            <aside className="file-panel">
+              <button
+                className={`add-files ${dragging ? "dragging" : ""}`}
+                onClick={() => input.current?.click()}
+              >
+                <Plus size={20} />
+                {dragging ? "Release to add files" : "Add or drop files"}
+              </button>
+              <div className="file-panel-heading">
+                <h2>
+                  Your files <span className="count">{entries.length}</span>
+                </h2>
                 <button
-                  className="text-button"
+                  className="text-link"
                   onClick={() => {
                     workers.current.forEach((w) => w.terminate());
                     workers.current.clear();
@@ -837,9 +1060,7 @@ export default function App() {
                 >
                   Clear all
                 </button>
-              )}
-            </div>
-            {entries.length ? (
+              </div>
               <div className="file-list">
                 {entries.map((entry) => (
                   <div
@@ -852,7 +1073,13 @@ export default function App() {
                       onClick={() => setSelected(entry.id)}
                     >
                       <span className="file-icon">
-                        <FileAudio size={21} />
+                        {entry.error ? (
+                          <AlertTriangle size={20} />
+                        ) : entry.metadata ? (
+                          <Check className="file-check" size={20} />
+                        ) : (
+                          <FileAudio size={20} />
+                        )}
                       </span>
                       <span className="file-text">
                         <strong>
@@ -862,102 +1089,63 @@ export default function App() {
                           {entry.error
                             ? "Could not read file"
                             : !entry.metadata
-                              ? "Analyzing…"
-                              : `${entry.metadata.format.container || "Audio"} · ${bytes(entry.file.size)}`}
+                              ? "Reading…"
+                              : `${entry.metadata.format.container || "Audio"}, ${bytes(entry.file.size)}`}
                         </small>
                       </span>
-                      {entry.metadata && (
-                        <Check className="file-check" size={14} />
-                      )}
                     </button>
                     <button
                       className="remove-file"
                       aria-label={`Remove ${entry.file.name}`}
                       onClick={() => remove(entry.id)}
                     >
-                      <X size={14} />
+                      <X size={18} />
                     </button>
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="no-files">
-                <FileAudio size={28} strokeWidth={1.3} />
-                <p>A home for your audio files</p>
-                <small>Add a file to get started.</small>
-              </div>
-            )}
-            <div className="local-note">
-              <ShieldCheck size={17} />
-              <p>
-                Private by design.
-                <br />
-                <span>No uploads. No account needed.</span>
+              <p className="privacy-note">
+                <ShieldCheck size={18} aria-hidden="true" />
+                Files never leave your device
               </p>
-            </div>
-          </aside>
-          <section
-            className="result-panel"
-            aria-label="Audio analysis"
-            aria-live="polite"
-          >
-            {active ? (
-              <Detail key={active.id} entry={active} />
-            ) : (
-              <div className="empty-state">
-                <div className="empty-art">
-                  <div className="orbit" />
-                  <div className="record">
-                    <div />
-                  </div>
-                  <span className="floating-tag">
-                    <Tags size={22} />
-                  </span>
-                  <span className="floating-music">
-                    <Music2 size={18} />
-                  </span>
-                </div>
-                <span className="eyebrow">LOOK BEYOND THE PLAY BUTTON</span>
-                <h2>Meet your music’s metadata.</h2>
-                <p>
-                  Choose an audio file to uncover its full story,
-                  <br />
-                  from artist and album to the smallest technical detail.
-                </p>
-                <div className="feature-chips">
-                  <span>
-                    <Tags size={14} />
-                    Every tag
-                  </span>
-                  <span>
-                    <Image size={14} />
-                    Cover artwork
-                  </span>
-                  <span>
-                    <Headphones size={14} />
-                    Audio playback
-                  </span>
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
-        <div className="bottom-note">
-          <ShieldCheck size={15} />
-          <span>Nothing is uploaded or stored. Your files stay yours.</span>
-        </div>
+            </aside>
+            <section className="result-panel" aria-label="Audio analysis">
+              {active && <Detail key={active.id} entry={active} />}
+            </section>
+          </div>
+        )}
+        <p className="visually-hidden" role="status">
+          {active &&
+            (active.error
+              ? `Could not read ${active.file.name}`
+              : active.metadata
+                ? `Finished reading ${active.file.name}`
+                : `Reading ${active.file.name}`)}
+        </p>
       </main>
       <footer>
-        <span>Built for the love of music, and its metadata.</span>
-        <a
-          href="https://github.com/Borewit/music-metadata"
-          target="_blank"
-          rel="noreferrer"
-        >
+        <p>
           Powered by{" "}
-          <strong>music-metadata v{__MUSIC_METADATA_VERSION__}</strong>
-          <ArrowUpRight size={13} />
-        </a>
+          <a href={libraryUrl} target="_blank" rel="noopener noreferrer">
+            music-metadata
+          </a>
+        </p>
+        <nav aria-label="Source code">
+          <a
+            href="https://github.com/Borewit/audio-tag-analyzer-vite"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Source of this site <ArrowUpRight size={17} />
+          </a>
+          <a
+            href="https://github.com/sponsors/Borewit"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Sponsor music-metadata <ArrowUpRight size={17} />
+          </a>
+        </nav>
       </footer>
     </div>
   );
