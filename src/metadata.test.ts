@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { LyricsContentType, TimestampFormat, TrackType } from "music-metadata";
+import {
+  lrcToLyrics,
+  LyricsContentType,
+  TimestampFormat,
+  TrackType,
+} from "music-metadata";
 import {
   bytes,
   chapterTime,
@@ -310,7 +315,7 @@ describe("words with their own time", () => {
         true,
       );
       const last = lrc?.trimEnd().split("\n").pop();
-      expect(last).toBe("[00:03.000]<00:03.000> <00:04.000>Hello");
+      expect(last).toBe("[00:03.000]<00:04.000>Hello");
       // The line and the word keep their times when read back.
       expect(sync([3000, last!.slice("[00:03.000]".length)])).toEqual([
         { text: "Hello", start: 3, words: [{ text: "Hello", start: 4 }] },
@@ -364,5 +369,52 @@ describe("LRC export", () => {
   });
   it("has nothing to write for lyrics without times", () => {
     expect(toLrc([{ text: "One" }])).toBeUndefined();
+  });
+});
+describe("enhanced LRC as stored in a file", () => {
+  const read = (lrc: string) =>
+    lyricLines(lrcToLyrics(lrc)!, { vorbis: [{ id: "LYRICS", value: lrc }] });
+  const words = (...entries: [string, number][]) =>
+    entries.map(([text, start]) => ({ text, start }));
+  it("applies the offset to the words as well", () => {
+    const lrc = "[00:03.00]<00:03.00>One <00:03.50>two\n[00:05.00]Next";
+    expect(read(`[offset:+1000]\n${lrc}`)).toEqual([
+      { text: "One two", start: 2, words: words(["One ", 2], ["two", 2.5]) },
+      { text: "Next", start: 4 },
+    ]);
+    expect(read(`[offset:-500]\n${lrc}`)[0].words).toEqual(
+      words(["One ", 3.5], ["two", 4]),
+    );
+  });
+  it("moves the words of a line which is repeated", () => {
+    const lines = read(
+      "[00:12.00][01:15.00]<00:12.20>One <00:12.50>two\n[00:20.00]Next",
+    );
+    expect(lines.map((line) => line.words)).toEqual([
+      words(["One ", 12.2], ["two", 12.5]),
+      undefined,
+      words(["One ", 75.2], ["two", 75.5]),
+    ]);
+  });
+  it("accepts a colon before the fraction, or no fraction", () => {
+    expect(read("[00:01.50]<00:01:50>One <00:02>two")).toEqual([
+      { text: "One two", start: 1.5, words: words(["One ", 1.5], ["two", 2]) },
+    ]);
+  });
+  it("exports each line as one line", () => {
+    const lines = [
+      { text: "Hello world", start: 3, words: words(["Hello world", 4]) },
+      { text: "Several words here", start: 6 },
+      { text: "ab", start: 8, words: words(["a", 8], ["b", 9]) },
+      { text: "And several more", start: 10 },
+    ];
+    const lrc = toLrc(lines, true)!;
+    expect(lrc.split("\n")).toEqual([
+      "[00:03.000]<00:04.000>Hello world",
+      "[00:06.000]Several words here",
+      "[00:08.000]<00:08.000>a<00:09.000>b",
+      "[00:10.000]And several more",
+    ]);
+    expect(read(lrc)).toEqual(lines);
   });
 });
