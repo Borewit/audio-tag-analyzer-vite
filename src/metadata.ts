@@ -1,14 +1,22 @@
 import {
+  getCodecDisplayName,
   TrackType,
   type IAudioMetadata,
   type IChapter,
+  type ICodec,
   type ICommonTagsResult,
-  type ITrackInfo,
+  type IFormat,
+  type ISharedTagsResult,
+  type ITrack,
 } from "music-metadata";
 
 /** Metadata received from the worker: structured cloning drops the accessor methods of `common`. */
-export type ParsedMetadata = Omit<IAudioMetadata, "common"> & {
+export type ParsedTrack = Omit<ITrack, "common"> & {
+  common: ISharedTagsResult;
+};
+export type ParsedMetadata = Omit<IAudioMetadata, "common" | "tracks"> & {
   common: ICommonTagsResult;
+  tracks: ParsedTrack[];
 };
 
 export const labels: Record<string, string> = {
@@ -47,7 +55,11 @@ export const labels: Record<string, string> = {
   discogsReleaseId: "Discogs release ID",
   discogsLabelId: "Discogs label ID",
   discogsMasterReleaseId: "Discogs master release ID",
-  codecProfile: "Codec profile",
+  audioCodec: "Audio codec",
+  videoCodec: "Video codec",
+  id: "ID",
+  bitrateMode: "Bitrate mode",
+  vbrQuality: "VBR quality",
   numberOfChannels: "Channels",
   bitsPerSample: "Bit depth",
   sampleRate: "Sample rate",
@@ -58,7 +70,6 @@ export const labels: Record<string, string> = {
   overallBitrate: "Overall file bitrate",
   hasAudio: "Contains audio",
   hasVideo: "Contains video",
-  codecId: "Codec ID",
   samplingFrequency: "Sample rate",
   outputSamplingFrequency: "Output sample rate",
   bitDepth: "Bit depth",
@@ -95,7 +106,7 @@ export const labels: Record<string, string> = {
   mbOriginalReleaseId: "MusicBrainz original release ID",
   picture: "Embedded artwork",
 };
-export function trackType(type?: ITrackInfo["type"]): string {
+export function trackType(type?: ITrack["type"]): string {
   const name = Object.entries(TrackType).find(
     ([, value]) => value === type,
   )?.[0];
@@ -105,13 +116,42 @@ export function trackType(type?: ITrackInfo["type"]): string {
       ? "Unknown"
       : `Unknown (${type})`;
 }
-export function trackEntries(track: ITrackInfo): [string, unknown][] {
+/** Deprecated by music-metadata in favour of the codec objects. */
+const deprecatedCodecKeys = ["codecId", "codecName", "codecProfile"];
+/** Technical properties of a track; its tags are in `common` and `native`. */
+export function trackEntries(track: ParsedTrack): [string, unknown][] {
   return Object.entries(track)
-    .filter(([key]) => key !== "tags")
+    .filter(
+      ([key]) => !["common", "native", ...deprecatedCodecKeys].includes(key),
+    )
     .map(([key, value]) => [
       key,
       key === "type" ? trackType(track.type) : value,
     ]);
+}
+/** Properties of the file, without those shown elsewhere: tracks, and chapters as a common tag. */
+export function formatEntries(format: IFormat): [string, unknown][] {
+  return Object.entries(format).filter(
+    ([key]) =>
+      !["trackInfo", "chapters", "codec", ...deprecatedCodecKeys].includes(key),
+  );
+}
+/** Whether a property holds a codec object: of the file, or of a track. */
+export function isCodec(key: string, value: unknown): value is ICodec {
+  return (
+    ["codec", "audioCodec", "videoCodec"].includes(key) &&
+    typeof value === "object" &&
+    value !== null
+  );
+}
+/** Container and codec names, naming a format such as FLAC only once. */
+export function formatNames(format: IFormat): string[] {
+  const names = [
+    format.container || "Audio",
+    getCodecDisplayName(format.audioCodec),
+    getCodecDisplayName(format.videoCodec),
+  ].filter((name) => name !== undefined);
+  return [...new Set(names)];
 }
 /** Chapter start, and end when known; timestamps are in units of `timeScale`. */
 export function chapterTime({ start, end, timeScale = 1 }: IChapter): string {
@@ -192,9 +232,12 @@ export function display(value: unknown, key = ""): string {
     }
     if (key === "customTags" && "name" in value && "value" in value)
       return `${value.name}: ${value.value}`;
-    return Object.entries(value)
-      .map(([k, v]) => `${label(k)}: ${display(v, k)}`)
-      .join("\n");
+    const properties = Object.entries(value).map(
+      ([k, v]) => `${label(k)}: ${display(v, k)}`,
+    );
+    if (isCodec(key, value))
+      properties.unshift(getCodecDisplayName(value) ?? "Unknown");
+    return properties.join("\n");
   }
   return String(value);
 }

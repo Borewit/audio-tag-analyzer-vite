@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getArtist, selectCover } from "music-metadata";
+import { getArtist, getCodecDisplayName, selectCover } from "music-metadata";
 import type {
   IChapter,
   ICommonTagsResult,
@@ -32,6 +32,9 @@ import {
   chapterTitle,
   display,
   duration,
+  formatEntries,
+  formatNames,
+  isCodec,
   json,
   label,
   trackEntries,
@@ -218,6 +221,20 @@ function Value({
       </div>
     );
   }
+  if (!native && isCodec(name, value))
+    return (
+      <div>
+        {getCodecDisplayName(value) ?? "Unknown"}
+        <div className="nested">
+          {Object.entries(value).map(([key, v]) => (
+            <div key={key}>
+              <span className="muted">{label(key)}: </span>
+              <Value value={v} name={key} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   if (value && typeof value === "object")
     return (
       <div className="nested">
@@ -327,7 +344,7 @@ function Detail({ entry }: { entry: Entry }) {
         <p>Extracting tags, artwork, and audio details locally.</p>
       </div>
     );
-  const { common, format, native, quality } = metadata;
+  const { common, format, native, quality, tracks } = metadata;
   const artist = getArtist(common);
   const commonEntries = Object.entries(common);
   const nativeCount = Object.values(native).reduce(
@@ -376,7 +393,9 @@ function Detail({ entry }: { entry: Entry }) {
             )}
           </p>
           <div className="chips">
-            <span>{format.container || "Audio"}</span>
+            {formatNames(format).map((name) => (
+              <span key={name}>{name}</span>
+            ))}
             {format.lossless !== undefined && (
               <span>{format.lossless ? "Lossless" : "Lossy"}</span>
             )}
@@ -553,30 +572,33 @@ function Detail({ entry }: { entry: Entry }) {
         )}
         {section === "format" && (
           <>
-            <TagTable
-              // Chapters are shown with the common tags; format.chapters is deprecated.
-              entries={Object.entries(format).filter(
-                ([key]) => key !== "trackInfo" && key !== "chapters",
-              )}
-              query={query}
-            />
-            {format.trackInfo.map((track, index) => (
+            <TagTable entries={formatEntries(format)} query={query} />
+            {tracks.map((track, index) => (
               <section className="native-group" key={index}>
                 <h4>
                   {trackType(track.type)} track {index + 1}
                 </h4>
                 <TagTable entries={trackEntries(track)} query={query} />
-                {/* Deprecated by music-metadata, but the only source of other track tags. */}
-                {track.tags && track.tags.length > 0 && (
+                {Object.keys(track.common).length > 0 && (
                   <>
                     <h5>Track tags</h5>
                     <TagTable
-                      entries={track.tags.map((t) => [t.id, t.value])}
+                      entries={Object.entries(track.common)}
                       query={query}
-                      native
+                      common={track.common}
                     />
                   </>
                 )}
+                {Object.entries(track.native).map(([type, tags]) => (
+                  <div key={type}>
+                    <h5>Native track tags ({type})</h5>
+                    <TagTable
+                      entries={tags.map((t) => [t.id, t.value])}
+                      query={query}
+                      native
+                    />
+                  </div>
+                ))}
               </section>
             ))}
           </>

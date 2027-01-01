@@ -193,6 +193,8 @@ const audioTrack = page.locator(".native-group").filter({
 assert.match(await audioTrack.innerText(), /Sample rate: 8 kHz/);
 assert.match(await audioTrack.innerText(), /1 seconds/);
 assert.match(await audioTrack.innerText(), /Bit depth: 16-bit/);
+assert.match(await audioTrack.innerText(), /PCM\s+Name: pcm_s16be\s+ID: lpcm/);
+assert.match(await page.locator(".chips").innerText(), /CAF\s+PCM/);
 assert.deepEqual(errors, []);
 await browser.close();
 console.log(
