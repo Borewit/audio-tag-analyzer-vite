@@ -301,7 +301,21 @@ describe("words with their own time", () => {
       start: 1,
       words: [{ text: "Hello", start: 2 }],
     });
-    expect(toLrc([line], true)).toContain("00:02.000");
+    for (const before of [[], lines.slice(0, 1)]) {
+      const lrc = toLrc(
+        [
+          ...before,
+          { ...line, start: 3, words: [{ text: "Hello", start: 4 }] },
+        ],
+        true,
+      );
+      const last = lrc?.trimEnd().split("\n").pop();
+      expect(last).toBe("[00:03.000]<00:03.000> <00:04.000>Hello");
+      // The line and the word keep their times when read back.
+      expect(sync([3000, last!.slice("[00:03.000]".length)])).toEqual([
+        { text: "Hello", start: 3, words: [{ text: "Hello", start: 4 }] },
+      ]);
+    }
   });
   it("keeps an empty line until the next word", () => {
     expect(sync([1000, "One"], [2000, "\n"], [5000, "Two"])).toEqual([
