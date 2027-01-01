@@ -221,12 +221,16 @@ function wordLine(words: LyricWord[], start?: number): LyricLine {
     .map((word) => word.text)
     .join("")
     .trim();
-  const timed = words.filter((word) => word.text.trim());
-  return {
-    text,
-    start: start ?? words[0]?.start,
-    ...(timed.length > 1 && { words: timed }),
-  };
+  const timed: LyricWord[] = [];
+  for (const word of words) {
+    if (word.text.trim()) timed.push({ ...word });
+    // A space with a time of its own belongs to the word before it.
+    else if (timed.length) timed[timed.length - 1].text += word.text;
+  }
+  const lineStart = start ?? words[0]?.start;
+  const ownTimes =
+    timed.length > 1 || (timed.length === 1 && timed[0].start !== lineStart);
+  return { text, start: lineStart, ...(ownTimes && { words: timed }) };
 }
 /** Splits a line of enhanced LRC, which has times within its text: `<00:01.00>One <00:01.50>two`. */
 function enhancedLine(text: string, start: number): LyricLine {
@@ -248,7 +252,14 @@ function joinWords(syncText: ILyricsTag["syncText"]): LyricLine[] {
       // A line break on its own ends a line at its time, such as before a solo.
       if (i > 0)
         lines.push({ words: [], start: text.trim() ? undefined : start });
-      if (part) lines[lines.length - 1].words.push({ text: part, start });
+      if (!part) return;
+      const line = lines[lines.length - 1];
+      if (line.start === undefined) line.words.push({ text: part, start });
+      // The empty line lasts until the next word.
+      else if (!part.trim()) return;
+      else if (line.start === start)
+        lines[lines.length - 1] = { words: [{ text: part, start }] };
+      else lines.push({ words: [{ text: part, start }] });
     });
   }
   return lines
