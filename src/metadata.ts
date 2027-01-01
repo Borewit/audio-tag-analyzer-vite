@@ -1,6 +1,7 @@
 import {
   getCodecDisplayName,
   LyricsContentType,
+  lrcToLyrics,
   lyricsToLrc,
   TimestampFormat,
   TrackType,
@@ -253,20 +254,31 @@ function enhancedLine(text: string, start: number, shift: number): LyricLine {
 }
 /** The `[offset:]` of the LRC text these lyrics were read from, in seconds: positive makes lyrics appear sooner. */
 function lrcOffset(lyrics: ILyricsTag, native: INativeTags): number {
-  const line = lyrics.syncText.find(({ text }) => /<\d+:\d/.test(text))?.text;
-  if (!line) return 0;
+  if (!lyrics.syncText.some(({ text }) => /<\d+:\d/.test(text))) return 0;
+  const entries = ({ syncText }: ILyricsTag) =>
+    JSON.stringify(syncText.map(({ text, timestamp }) => [timestamp, text]));
+  const expected = entries(lyrics);
   for (const { value } of Object.values(native).flat()) {
     const text =
       typeof value === "string"
         ? value
         : (value as { text?: unknown } | null)?.text;
-    if (typeof text !== "string" || !text.includes(line)) continue;
+    if (typeof text !== "string" || !/\[offset:/i.test(text)) continue;
+    // Another tag can hold the same words: the lines and their times must be the same.
+    const parsed = lrcToLyrics(text);
+    if (!parsed || entries(parsed) !== expected) continue;
     const offsets = [
       ...text.matchAll(/^[ \t]*\[offset:\s*([+-]?\d+)\s*\][ \t]*$/gim),
     ];
     return Number(offsets.at(-1)?.[1] ?? 0) / 1000;
   }
   return 0;
+}
+/** Whether the entries are words or syllables, which music-metadata joins to fewer lines. */
+function hasWordEntries(lyrics: ILyricsTag): boolean {
+  if (!lyrics.syncText.some(({ text }) => /[\r\n]/.test(text))) return false;
+  const lrc = lyricsToLrc({ ...lyrics, text: undefined });
+  return !lrc || lrc.split("\n").length < lyrics.syncText.length;
 }
 /** Joins words or syllables to lines, which are separated by line breaks as in ID3v2 `SYLT`. */
 function joinWords(syncText: ILyricsTag["syncText"]): LyricLine[] {
@@ -304,15 +316,14 @@ export function lyricLines(
       lyrics.text ?? lyrics.syncText.map((line) => line.text).join("\n");
     return text.trim() ? text.split(/\r?\n/).map((text) => ({ text })) : [];
   }
-  if (lyrics.syncText.some(({ text }) => text.includes("\n")))
-    return joinWords(lyrics.syncText);
+  if (hasWordEntries(lyrics)) return joinWords(lyrics.syncText);
   const offset = lrcOffset(lyrics, native);
   // A line with several times is repeated, with the word times of the first one.
   const first = new Map<string, number>();
   for (const { text, timestamp } of lyrics.syncText)
     if (timestamp !== undefined)
       first.set(text, Math.min(timestamp, first.get(text) ?? timestamp));
-  return lyrics.syncText.map(({ text, timestamp }) =>
+  const lines = lyrics.syncText.map(({ text, timestamp }): LyricLine =>
     timestamp === undefined
       ? { text: text.trim() }
       : enhancedLine(
@@ -320,6 +331,10 @@ export function lyricLines(
           timestamp / 1000,
           (timestamp - (first.get(text) ?? timestamp)) / 1000 - offset,
         ),
+  );
+  // A line break at the time of the next line is no pause.
+  return lines.filter(
+    ({ text, start }, i) => text || start !== lines[i + 1]?.start,
   );
 }
 /** Time of LRC, as `mm:ss.xxx` */
