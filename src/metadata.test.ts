@@ -335,6 +335,16 @@ describe("words with their own time", () => {
       { text: "Third full line", start: 3 },
     ]);
   });
+  it("accepts a carriage return as line break", () => {
+    const entries = (end: string): [number, string][] => [
+      [1000, "One "],
+      [1500, `two${end}`],
+      [4000, "Three "],
+      [4500, `four${end}`],
+    ];
+    expect(sync(...entries("\r"))).toEqual(sync(...entries("\n")));
+    expect(sync(...entries("\r")).map(({ start }) => start)).toEqual([1, 4]);
+  });
   it("keeps an empty line until the next word", () => {
     expect(sync([1000, "One"], [2000, "\n"], [5000, "Two"])).toEqual([
       { text: "One", start: 1 },
@@ -407,6 +417,15 @@ describe("enhanced LRC as stored in a file", () => {
       vorbis: [line, other, lrc].map((value) => ({ id: "COMMENT", value })),
     });
     expect(first.words).toEqual(words(["One ", 2], ["two", 2.5]));
+  });
+  it("ignores another tag which cannot be parsed", () => {
+    const lrc = "[offset:+1000]\n[00:03.00]<00:03.00>One <00:03.50>two";
+    const broken = `[offset:0]\n[00:01.00]Other${"\n".repeat(100_001)}`;
+    expect(() => lrcToLyrics(broken)).toThrow();
+    const [line] = lyricLines(lrcToLyrics(lrc)!, {
+      vorbis: [broken, lrc].map((value) => ({ id: "COMMENT", value })),
+    });
+    expect(line.words).toEqual(words(["One ", 2], ["two", 2.5]));
   });
   it("moves the words of a line which is repeated", () => {
     const lines = read(
