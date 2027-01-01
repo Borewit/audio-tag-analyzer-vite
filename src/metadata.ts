@@ -293,13 +293,17 @@ export function toLrc(
     if (start === undefined) return [];
     // A line break separates the lines, as the words are entries of their own.
     const separator = wordTimes && i > 0 ? "\n" : "";
-    const entries = wordTimes && words ? words : [{ text, start }];
+    const entries = wordTimes && words ? [...words] : [{ text, start }];
+    // A space keeps the time of a line which starts before its first word.
+    if (entries[0].start > start) entries.unshift({ text: " ", start });
     return entries.map((entry, n) => ({
       text: n === 0 ? separator + entry.text : entry.text,
       timestamp: Math.round(entry.start * 1000),
     }));
   });
   if (!syncText.length) return;
+  // Without any line break, each word would be read as a line.
+  if (wordTimes) syncText[syncText.length - 1].text += "\n";
   return lyricsToLrc(
     {
       contentType: LyricsContentType.lyrics,
