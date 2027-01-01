@@ -126,12 +126,18 @@ try {
         contentType: LyricsContentType.lyrics,
         timeStampFormat: TimestampFormat.milliseconds,
         language: "eng",
+        // A word on each beat; a line break starts a new line.
         syncText: [
-          [0, "Two quiet bars to set the scene"],
-          [2, "then notes fill in the space between"],
-          [4, "Each line you read here has its time"],
-          [6, "kept in a tag, beside the rhyme"],
-        ].map(([bar, text]) => ({ text, timestamp: bar * 4 * beat * 1000 })),
+          "Two quiet bars to set the scene",
+          "then notes fill in the space between",
+          "Each word you read here has its time",
+          "kept in a tag, beside the rhyme",
+        ].flatMap((line, i) =>
+          line.split(/(?<= )/).map((word, n) => ({
+            text: i > 0 && n === 0 ? `\n${word}` : word,
+            timestamp: (i * 8 + n) * beat * 1000,
+          })),
+        ),
       },
     ],
     chapters: [

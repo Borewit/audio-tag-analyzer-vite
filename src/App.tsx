@@ -4,7 +4,6 @@ import type {
   IChapter,
   ICommonTagsResult,
   IPicture,
-  ILyricsTag,
   IUrlTag,
 } from "music-metadata";
 import {
@@ -21,7 +20,6 @@ import {
   Music2,
   Check,
   AlertTriangle,
-  Headphones,
   Play,
 } from "lucide-react";
 import {
@@ -36,15 +34,19 @@ import {
   isCodec,
   json,
   label,
-  lyricLines,
   nativeMappingUrl,
   properties,
   trackEntries,
+  toLrc,
   trackType,
+  preferredLyrics,
   webUrl,
+  type LyricLine,
   type ParsedMetadata,
 } from "./metadata";
 import { commonMusicBrainzUrl, musicBrainzUrl } from "./musicbrainz";
+import { Player } from "./Player";
+import { useCurrentIndex } from "./playback";
 import { libraryUrl, UsePage } from "./UsePage";
 
 type Entry = {
@@ -123,44 +125,67 @@ function Artwork({
     </div>
   );
 }
-/** The playback position in seconds. */
-function usePlayback(audio: RefObject<HTMLAudioElement | null>) {
-  const [time, setTime] = useState(0);
-  useEffect(() => {
-    const element = audio.current;
-    if (!element) return;
-    const update = () => setTime(element.currentTime);
-    // The player may have been used before this was shown.
-    update();
-    element.addEventListener("timeupdate", update);
-    element.addEventListener("seeking", update);
-    return () => {
-      element.removeEventListener("timeupdate", update);
-      element.removeEventListener("seeking", update);
-    };
-  }, [audio]);
-  return time;
+function saveFile(text: string, type: string, name: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-/** Index of the last item which has started. */
-function currentIndex(starts: (number | undefined)[], time: number): number {
-  return starts.reduce<number>(
-    (last, start, i) => (start !== undefined && start <= time ? i : last),
-    -1,
+/** Downloads lyrics under the name of the song, where players look for them. */
+function LyricsExport({
+  lines,
+  fileName,
+}: {
+  lines: LyricLine[];
+  fileName: string;
+}) {
+  const name = fileName.replace(/\.[^.]+$/, "");
+  const lrc = toLrc(lines);
+  const words = lines.some((line) => line.words) && toLrc(lines, true);
+  const files = [
+    lrc && { label: "LRC", text: lrc, extension: "lrc" },
+    words && { label: "LRC with word times", text: words, extension: "lrc" },
+    !lrc && {
+      label: "Text",
+      text: lines.map(({ text }) => text).join("\n"),
+      extension: "txt",
+    },
+  ].filter((file) => !!file);
+  return (
+    <div className="lyrics-export">
+      {files.map(({ label, text, extension }) => (
+        <button
+          className="text-link"
+          key={label}
+          aria-label={`Export lyrics as ${label}`}
+          onClick={() =>
+            saveFile(
+              `${text.trimEnd()}\n`,
+              "text/plain;charset=utf-8",
+              `${name}.${extension}`,
+            )
+          }
+        >
+          <Download size={17} /> {label}
+        </button>
+      ))}
+    </div>
   );
 }
 /** Chapters and lyrics next to each other: select one to listen from there. */
 function Timeline({
   chapters = [],
-  lyrics = [],
+  lines,
+  fileName,
   audio,
 }: {
   chapters?: IChapter[];
-  lyrics?: ILyricsTag[];
-  audio: RefObject<HTMLAudioElement | null>;
+  lines: LyricLine[];
+  fileName: string;
+  audio: RefObject<HTMLMediaElement | null>;
 }) {
-  const time = usePlayback(audio);
-  const lines = lyrics.map(lyricLines).find((lines) => lines.length) ?? [];
-  if (!chapters.length && !lines.length) return null;
   function listenFrom(start: number) {
     if (!audio.current) return;
     audio.current.currentTime = start;
@@ -168,11 +193,21 @@ function Timeline({
     audio.current.play().catch(() => {});
   }
   const starts = chapters.map(({ start, timeScale = 1 }) => start / timeScale);
-  const chapter = currentIndex(starts, time);
-  const line = currentIndex(
+  const chapter = useCurrentIndex(starts, audio);
+  const line = useCurrentIndex(
     lines.map(({ start }) => start),
-    time,
+    audio,
   );
+  const lyricsList = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    // Scrolls the list only, and not the page.
+    const list = lyricsList.current;
+    const item = list?.children[line];
+    if (list && item instanceof HTMLElement)
+      list.scrollTop =
+        item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
+  }, [line]);
+  if (!chapters.length && !lines.length) return null;
   return (
     <div className="timeline">
       {chapters.length > 0 && (
@@ -195,8 +230,11 @@ function Timeline({
       )}
       {lines.length > 0 && (
         <section>
-          <h4>Lyrics</h4>
-          <ol>
+          <div className="lyrics-heading">
+            <h4>Lyrics</h4>
+            <LyricsExport lines={lines} fileName={fileName} />
+          </div>
+          <ol ref={lyricsList}>
             {lines.map(({ text, start }, i) => (
               <li key={i}>
                 {start === undefined ? (
@@ -214,38 +252,6 @@ function Timeline({
             ))}
           </ol>
         </section>
-      )}
-    </div>
-  );
-}
-function Player({
-  file,
-  audio,
-}: {
-  file: File;
-  audio: RefObject<HTMLAudioElement | null>;
-}) {
-  const url = useObjectUrl(file);
-  const [failed, setFailed] = useState(false);
-  return (
-    <div className="player">
-      <div className="player-label">
-        <Headphones size={17} />
-        <span>Listen to this file</span>
-      </div>
-      <audio
-        ref={audio}
-        controls
-        preload="metadata"
-        src={url}
-        onError={() => setFailed(true)}
-        aria-label={`Play ${file.name}`}
-      />
-      {failed && (
-        <p className="muted">
-          Your browser cannot play this codec. You can still explore its
-          metadata.
-        </p>
       )}
     </div>
   );
@@ -471,7 +477,8 @@ function plural(count: number, name: string): string {
 function Detail({ entry }: { entry: Entry }) {
   const [section, setSection] = useState<Section>("overview");
   const [query, setQuery] = useState("");
-  const audio = useRef<HTMLAudioElement>(null);
+  const audio = useRef<HTMLMediaElement>(null);
+  const fileUrl = useObjectUrl(entry.file);
   const metadata = entry.metadata;
   if (entry.error)
     return (
@@ -496,6 +503,7 @@ function Detail({ entry }: { entry: Entry }) {
     );
   const { common, format, native, quality, tracks } = metadata;
   const artist = getArtist(common);
+  const lines = preferredLyrics(common.lyrics);
   const commonEntries = Object.entries(common);
   const nativeCount = Object.values(native).reduce(
     (total, tags) => total + tags.length,
@@ -517,14 +525,11 @@ function Detail({ entry }: { entry: Entry }) {
   ].filter(Boolean);
   const foundText = `${found.slice(0, -1).join(", ")} and ${found.at(-1)}`;
   function download() {
-    const url = URL.createObjectURL(
-      new Blob([json(metadata)], { type: "application/json" }),
+    saveFile(
+      json(metadata),
+      "application/json",
+      `${entry.file.name}.metadata.json`,
     );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${entry.file.name}.metadata.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return (
     <>
@@ -587,7 +592,13 @@ function Detail({ entry }: { entry: Entry }) {
           Use it in your app <ArrowRight size={17} />
         </a>
       </p>
-      <Player key={entry.id} file={entry.file} audio={audio} />
+      <Player
+        url={fileUrl}
+        name={entry.file.name}
+        hasVideo={format.hasVideo === true}
+        media={audio}
+        lyrics={lines}
+      />
       <nav className="tabs" aria-label="Metadata sections">
         {sections.map(({ id, title }) => (
           <button
@@ -673,7 +684,8 @@ function Detail({ entry }: { entry: Entry }) {
             </div>
             <Timeline
               chapters={common.chapters}
-              lyrics={common.lyrics}
+              lines={lines}
+              fileName={entry.file.name}
               audio={audio}
             />
             <div className="subheading">

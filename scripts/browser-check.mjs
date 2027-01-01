@@ -1,5 +1,6 @@
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
@@ -168,7 +169,60 @@ await page.locator("audio").evaluate(async (audio) => {
 await page.waitForFunction(
   () => document.querySelector("audio").currentTime > 0,
 );
+// The tone of 220 Hz is the note A3: number 57, where the spectrum starts at 16.
+await page.waitForTimeout(300);
+await page.locator("audio").evaluate(async (audio) => {
+  audio.currentTime = 0;
+  audio.muted = false;
+  await audio.play();
+});
+await page.waitForTimeout(700);
+const loudestNote = await page.locator(".spectrum").evaluate((canvas) => {
+  const { width, height } = canvas;
+  const { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
+  const heights = Array.from({ length: 120 }, (_, i) => {
+    const x = Math.floor(((i + 0.4) * width) / 120);
+    let count = 0;
+    for (let y = 0; y < height; y++)
+      if (data[(y * width + x) * 4] === 255) count++;
+    return count;
+  });
+  return 16 + heights.indexOf(Math.max(...heights));
+});
+assert.equal(loudestNote, 57);
 await page.locator("audio").evaluate((audio) => audio.pause());
+// A recorded video is shown, without a spectrum.
+const video = await page.evaluate(async () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 90;
+  const context = canvas.getContext("2d");
+  const recorder = new MediaRecorder(canvas.captureStream(25), {
+    mimeType: "video/webm;codecs=vp8",
+  });
+  const chunks = [];
+  recorder.ondataavailable = ({ data }) => chunks.push(data);
+  const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+  recorder.start();
+  for (let i = 0; i < 15; i++) {
+    context.fillStyle = `rgb(${i * 15}, 80, 120)`;
+    context.fillRect(0, 0, 160, 90);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  recorder.stop();
+  await stopped;
+  return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+});
+await page.locator("input[type=file]").setInputFiles({
+  name: "recording.webm",
+  mimeType: "video/webm",
+  buffer: Buffer.from(video),
+});
+await page.locator("video").waitFor();
+await page.waitForFunction(
+  () => document.querySelector("video").videoWidth === 160,
+);
+assert.equal(await page.locator(".spectrum").count(), 0);
 // CAF often has no browser MIME type; parser selection must retain the filename.
 const caf = Buffer.alloc(68 + 8000 * 2);
 caf.write("caff", 0);
@@ -188,7 +242,9 @@ await page.locator("input[type=file]").setInputFiles({
   mimeType: "",
   buffer: caf,
 });
-await page.locator("audio").waitFor();
+// Chrome cannot play CAF: its metadata is shown without a player.
+await page.getByText("Your browser cannot play this file.").waitFor();
+assert.equal(await page.locator("audio").isVisible(), false);
 await page.getByRole("button", { name: "Media details", exact: true }).click();
 const audioTrack = page.locator(".native-group").filter({
   has: page.getByRole("heading", { name: "Audio track 1", exact: true }),
@@ -228,6 +284,27 @@ await page.waitForFunction(
 await page
   .locator(".timeline [aria-current]", { hasText: "then notes fill in" })
   .waitFor();
+const liveLyrics = page.locator(".live-lyrics p");
+await page.locator(".live-lyrics .singing", { hasText: "fill" }).waitFor();
+assert.deepEqual(await liveLyrics.allTextContents(), [
+  "then notes fill in the space between",
+  "Each word you read here has its time",
+]);
+// Lyrics are exported with the times of the lines, or also those of the words.
+for (const [name, line] of [
+  ["LRC", "[00:05.000]then notes fill in the space between"],
+  ["LRC with word times", "[00:05.000]<00:05.000>then <00:05.625>notes "],
+]) {
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page
+      .getByRole("button", { name: `Export lyrics as ${name}`, exact: true })
+      .click(),
+  ]);
+  assert.equal(file.suggestedFilename(), "demo-track.lrc");
+  const lines = readFileSync(await file.path(), "utf8").split("\n");
+  assert.ok(lines[1].startsWith(line), lines[1]);
+}
 // The position is kept when the timeline is shown again while paused.
 await page.locator("audio").evaluate((audio) => audio.pause());
 await page.getByRole("button", { name: "Common tags", exact: true }).click();
@@ -254,5 +331,5 @@ assert.equal(await page.locator(".file-item").count(), 1);
 assert.deepEqual(errors, []);
 await browser.close();
 console.log(
-  "Browser checks passed: five audio formats including CAF without a MIME type, media tracks, independent results, tabs, search, JSON download, mobile overflow, malformed file, removal, and clear all.",
+  "Browser checks passed: five audio formats including CAF without a MIME type, the spectrum of a tone, video, media tracks, independent results, tabs, search, JSON download, mobile overflow, malformed file, removal, and clear all.",
 );

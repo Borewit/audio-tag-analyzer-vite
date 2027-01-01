@@ -6,6 +6,8 @@ import {
   commonMappingUrl,
   lyricLines,
   nativeMappingUrl,
+  preferredLyrics,
+  toLrc,
   display,
   duration,
   formatEntries,
@@ -216,4 +218,112 @@ it("lists the lines of lyrics, with their time when synchronized", () => {
     { text: "Two" },
   ]);
   expect(lyricLines(unsynchronized)).toEqual([]);
+});
+it("prefers synchronized lyrics", () => {
+  const contentType = LyricsContentType.lyrics;
+  const plain = {
+    contentType,
+    timeStampFormat: TimestampFormat.notSynchronized,
+    text: "Plain",
+    syncText: [],
+  };
+  const timed = {
+    contentType,
+    timeStampFormat: TimestampFormat.milliseconds,
+    syncText: [{ text: "Timed", timestamp: 1000 }],
+  };
+  expect(preferredLyrics([plain, timed])).toEqual([
+    { text: "Timed", start: 1 },
+  ]);
+  expect(preferredLyrics([plain])).toEqual([{ text: "Plain" }]);
+  expect(preferredLyrics()).toEqual([]);
+});
+describe("words with their own time", () => {
+  const sync = (...entries: [number, string][]) =>
+    lyricLines({
+      contentType: LyricsContentType.lyrics,
+      timeStampFormat: TimestampFormat.milliseconds,
+      syncText: entries.map(([timestamp, text]) => ({ timestamp, text })),
+    });
+  const lines = [
+    {
+      text: "One two",
+      start: 1,
+      words: [
+        { text: "One ", start: 1 },
+        { text: "two", start: 1.5 },
+      ],
+    },
+    {
+      text: "Strangers",
+      start: 4,
+      words: [
+        { text: "Strang", start: 4 },
+        { text: "ers", start: 4.5 },
+      ],
+    },
+    { text: "", start: 6 },
+  ];
+  it("joins them at a line break before a line", () => {
+    expect(
+      sync(
+        [1000, "One "],
+        [1500, "two"],
+        [4000, "\nStrang"],
+        [4500, "ers"],
+        [6000, "\n"],
+      ),
+    ).toEqual(lines);
+  });
+  it("joins them at a line break after a line", () => {
+    expect(
+      sync([1000, "One "], [1500, "two\n"], [4000, "Strang"], [4500, "ers"]),
+    ).toEqual(lines.slice(0, 2));
+  });
+  it("reads them from enhanced LRC, as in Vorbis comments", () => {
+    expect(
+      sync(
+        [1000, "<00:01.00>One <00:01.50>two<00:02.00>"],
+        [4000, "Strang<00:04.50>ers"],
+        [6000, ""],
+      ),
+    ).toEqual(lines);
+  });
+  it("keeps lines without words", () => {
+    expect(sync([1000, "I <3 you"], [2000, "Two"])).toEqual([
+      { text: "I <3 you", start: 1 },
+      { text: "Two", start: 2 },
+    ]);
+    expect(sync([1000, "One\n"], [2000, "Two\n"])).toEqual([
+      { text: "One", start: 1 },
+      { text: "Two", start: 2 },
+    ]);
+  });
+});
+describe("LRC export", () => {
+  const lines = [
+    {
+      text: "One two",
+      start: 1,
+      words: [
+        { text: "One ", start: 1 },
+        { text: "two", start: 1.5 },
+      ],
+    },
+    { text: "Plain line", start: 4 },
+    { text: "", start: 66 },
+  ];
+  it("writes the time of each line", () => {
+    expect(toLrc(lines)?.trimEnd()).toBe(
+      "[00:01.000]One two\n[00:04.000]Plain line\n[01:06.000]",
+    );
+  });
+  it("writes the time of each word when known", () => {
+    expect(toLrc(lines, true)?.trimEnd()).toBe(
+      "[00:01.000]<00:01.000>One <00:01.500>two\n[00:04.000]Plain line\n[01:06.000]",
+    );
+  });
+  it("has nothing to write for lyrics without times", () => {
+    expect(toLrc([{ text: "One" }])).toBeUndefined();
+  });
 });
