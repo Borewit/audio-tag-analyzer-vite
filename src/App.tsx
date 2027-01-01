@@ -503,7 +503,7 @@ function Detail({ entry }: { entry: Entry }) {
     );
   const { common, format, native, quality, tracks } = metadata;
   const artist = getArtist(common);
-  const lines = preferredLyrics(common.lyrics);
+  const lines = preferredLyrics(common.lyrics, metadata.native);
   const commonEntries = Object.entries(common);
   const nativeCount = Object.values(native).reduce(
     (total, tags) => total + tags.length,
