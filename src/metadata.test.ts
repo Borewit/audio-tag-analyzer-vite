@@ -322,6 +322,19 @@ describe("words with their own time", () => {
       ]);
     }
   });
+  it("keeps whole lines apart when only some end with a line break", () => {
+    expect(
+      sync(
+        [1000, "First full line"],
+        [2000, "Second full line"],
+        [3000, "Third full line\n"],
+      ),
+    ).toEqual([
+      { text: "First full line", start: 1 },
+      { text: "Second full line", start: 2 },
+      { text: "Third full line", start: 3 },
+    ]);
+  });
   it("keeps an empty line until the next word", () => {
     expect(sync([1000, "One"], [2000, "\n"], [5000, "Two"])).toEqual([
       { text: "One", start: 1 },
@@ -385,6 +398,15 @@ describe("enhanced LRC as stored in a file", () => {
     expect(read(`[offset:-500]\n${lrc}`)[0].words).toEqual(
       words(["One ", 3.5], ["two", 4]),
     );
+  });
+  it("takes the offset from the tag which holds the lyrics", () => {
+    const line = "<00:03.00>One <00:03.50>two";
+    const other = `[offset:+9000]\n[00:03.00]${line}`;
+    const lrc = `[offset:+1000]\n[00:03.00]${line}\n[00:05.00]Next`;
+    const [first] = lyricLines(lrcToLyrics(lrc)!, {
+      vorbis: [line, other, lrc].map((value) => ({ id: "COMMENT", value })),
+    });
+    expect(first.words).toEqual(words(["One ", 2], ["two", 2.5]));
   });
   it("moves the words of a line which is repeated", () => {
     const lines = read(
