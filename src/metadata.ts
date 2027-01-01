@@ -265,7 +265,12 @@ function lrcOffset(lyrics: ILyricsTag, native: INativeTags): number {
         : (value as { text?: unknown } | null)?.text;
     if (typeof text !== "string" || !/\[offset:/i.test(text)) continue;
     // Another tag can hold the same words: the lines and their times must be the same.
-    const parsed = lrcToLyrics(text);
+    let parsed: ILyricsTag | undefined;
+    try {
+      parsed = lrcToLyrics(text);
+    } catch {
+      continue; // Another tag, beyond the limits of music-metadata
+    }
     if (!parsed || entries(parsed) !== expected) continue;
     const offsets = [
       ...text.matchAll(/^[ \t]*\[offset:\s*([+-]?\d+)\s*\][ \t]*$/gim),
@@ -285,7 +290,7 @@ function joinWords(syncText: ILyricsTag["syncText"]): LyricLine[] {
   const lines: { start?: number; words: LyricWord[] }[] = [{ words: [] }];
   for (const { text, timestamp = 0 } of syncText) {
     const start = timestamp / 1000;
-    text.split(/\r?\n/).forEach((part, i) => {
+    text.split(/\r\n?|\n/).forEach((part, i) => {
       // A line break on its own ends a line at its time, such as before a solo.
       if (i > 0)
         lines.push({ words: [], start: text.trim() ? undefined : start });
@@ -314,7 +319,7 @@ export function lyricLines(
   if (!timed) {
     const text =
       lyrics.text ?? lyrics.syncText.map((line) => line.text).join("\n");
-    return text.trim() ? text.split(/\r?\n/).map((text) => ({ text })) : [];
+    return text.trim() ? text.split(/\r\n?|\n/).map((text) => ({ text })) : [];
   }
   if (hasWordEntries(lyrics)) return joinWords(lyrics.syncText);
   const offset = lrcOffset(lyrics, native);
