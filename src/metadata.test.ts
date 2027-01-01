@@ -5,6 +5,8 @@ import {
   chapterTime,
   display,
   duration,
+  formatEntries,
+  formatNames,
   json,
   label,
   trackEntries,
@@ -81,10 +83,63 @@ describe("human-readable metadata", () => {
       expect(webUrl(value)).toBeUndefined();
   });
   it("lists the tags of a track separately", () => {
-    expect(trackEntries({ id: 1, tags: [{ id: "a", value: "b" }] })).toEqual([
-      ["id", 1],
-    ]);
+    expect(
+      trackEntries({
+        id: 1,
+        common: { title: "b" },
+        native: { iTunes: [{ id: "a", value: "b" }] },
+      }),
+    ).toEqual([["id", 1]]);
     expect(display(90, "rotation")).toBe("90° clockwise");
+  });
+  it("shows codec objects in place of the deprecated codec texts", () => {
+    const codec = { name: "aac", id: "mp4a", profile: "LC" } as const;
+    expect(display(codec, "codec")).toBe(
+      "AAC LC\nName: aac\nID: mp4a\nProfile: LC",
+    );
+    expect(display({ id: "text" }, "codec")).toBe("text\nID: text");
+    expect(display({}, "codec")).toBe("Unknown");
+    expect(
+      trackEntries({
+        codec,
+        codecId: "mp4a",
+        codecName: "MPEG-4/AAC",
+        codecProfile: "LC",
+        common: {},
+        native: {},
+      }),
+    ).toEqual([["codec", codec]]);
+    expect(
+      formatEntries({
+        audioCodec: codec,
+        codec: "MPEG-4/AAC",
+        codecProfile: "LC",
+        tagTypes: [],
+        trackInfo: [],
+      }),
+    ).toEqual([
+      ["audioCodec", codec],
+      ["tagTypes", []],
+    ]);
+  });
+  it("names the container and codecs of a file without repeating them", () => {
+    const format = { tagTypes: [], trackInfo: [] };
+    expect(
+      formatNames({
+        ...format,
+        container: "MPEG-4",
+        audioCodec: { name: "aac", profile: "LC" },
+        videoCodec: { name: "hevc" },
+      }),
+    ).toEqual(["MPEG-4", "AAC LC", "H.265/HEVC"]);
+    expect(
+      formatNames({
+        ...format,
+        container: "FLAC",
+        audioCodec: { name: "flac" },
+      }),
+    ).toEqual(["FLAC"]);
+    expect(formatNames(format)).toEqual(["Audio"]);
   });
   it("formats nested track properties with their units", () => {
     const entries = trackEntries({
@@ -93,6 +148,8 @@ describe("human-readable metadata", () => {
       duration: 1.5,
       flagDefault: false,
       video: { frameRate: 29.97, pixelWidth: 1920, pixelHeight: 1080 },
+      common: {},
+      native: {},
     });
     expect(entries).toContainEqual(["type", "Video"]);
     expect(entries).toContainEqual(["id", 0]);
